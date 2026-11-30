@@ -202,7 +202,49 @@
   function csvCell(v) { var s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
   function toCSV(rows) { return rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n'); }
 
+  /* 영수증 원문에서 전화번호 추출 (일본 0X-XXXX-XXXX, 한국 0XX-XXX(X)-XXXX, 국제 +81 등) */
+  function findPhone(text) {
+    var t = normText(text).replace(/[‐‑–—−ー－]/g, '-');
+    var lines = t.split(/\r?\n/);
+    var RE = /(\+?\d{1,3}[\s-]?)?\(?0\d{1,4}\)?[\s-]?\d{1,4}[\s-]\d{3,4}/;
+    var i, m;
+    for (i = 0; i < lines.length; i++) {
+      if (!/(TEL|Tel|tel|電話|☎|℡|전화)/.test(lines[i])) continue;
+      m = lines[i].match(RE); if (m) return m[0].replace(/\s+/g, '').replace(/[()]/g, '');
+    }
+    for (i = 0; i < lines.length; i++) {
+      if (/(20\d{2}\s*[\/.\-年])|カード|CARD|承認|No\.|伝票|\d{4}-\d{4}-\d{4}/i.test(lines[i])) continue;
+      m = lines[i].match(/(?:^|[^\d])(0\d{1,4}-\d{1,4}-\d{3,4})(?!\d)/); if (m) return m[1];
+    }
+    return '';
+  }
+
+  /* AI가 돌려준 영수증 JSON을 앱 형식으로 정리. 모르면 빈값 */
+  function normalizeAiReceipt(o, decimals) {
+    o = o || {};
+    function str(v, n) { return typeof v === 'string' ? v.trim().slice(0, n || 120) : ''; }
+    var total = typeof o.total === 'number' ? o.total : evalExpr(String(o.total == null ? '' : o.total).replace(/[^\d.,]/g, ''));
+    if (!(total > 0)) total = null; else { var p = Math.pow(10, decimals || 0); total = Math.round(total * p) / p; }
+    var date = str(o.date, 10); if (!/^20\d{2}-\d{2}-\d{2}$/.test(date)) date = '';
+    var time = str(o.time, 5); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) time = '';
+    var cur = str(o.currency, 8).toUpperCase(); cur = { YEN: 'JPY', '円': 'JPY', '¥': 'JPY', WON: 'KRW', '원': 'KRW', '₩': 'KRW' }[cur] || cur; if (!/^[A-Z]{3}$/.test(cur)) cur = '';
+    var phone = str(o.phone, 20).replace(/[^\d+\-]/g, '');
+    var local = str(o.store_name, 60), branch = str(o.branch, 40);
+    if (branch && local.indexOf(branch) < 0) local = (local + ' ' + branch).trim();
+    var ko = str(o.store_name_ko, 60);
+    if (ko && ko === local) ko = '';
+    return { total: total, date: date, time: time, currency: cur, phone: phone, local: local, ko: ko, addr: str(o.address, 120) };
+  }
+
+  /* 구글맵 검색 주소: 전화번호가 있으면 전화번호, 아니면 이름+주소 */
+  function mapsSearchUrl(p, byPhone) {
+    p = p || {};
+    var q = byPhone && p.phone ? p.phone : [p.local || p.ko || p.name || '', p.addr || ''].join(' ').trim();
+    return q ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) : '';
+  }
+
   var Core = {
+    findPhone: findPhone, normalizeAiReceipt: normalizeAiReceipt, mapsSearchUrl: mapsSearchUrl,
     pad2: pad2, evalExpr: evalExpr, normText: normText, findDate: findDate, findTime: findTime,
     parseReceipt: parseReceipt, otsuThreshold: otsuThreshold, paperBox: paperBox, splitPlaceName: splitPlaceName, parseShare: parseShare,
     effectiveDate: effectiveDate, dayNumber: dayNumber, aggregate: aggregate, toCSV: toCSV

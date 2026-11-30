@@ -258,21 +258,54 @@
     var p = form.place, box = $('placeBox');
     if (!p) { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
-    var src = { guide: '가이드북', share: '공유받음', manual: '직접 입력' }[p.src] || '';
-    var q = p.local || p.ko || p.name || '';
-    var gm = p.url || (q ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) : '');
+    var src = { guide: '가이드북', share: '구글맵', manual: '직접 입력', receipt: '영수증' }[p.src] || '';
+    var confirmed = p.src === 'guide' || p.src === 'share';
+    var gmName = C.mapsSearchUrl(p, false), gmTel = p.phone ? C.mapsSearchUrl(p, true) : '';
     box.innerHTML = '<div class="row"><div class="grow"><div class="t">' + esc(placeTitle(p)) + ' <span class="badge' + (p.src === 'guide' ? '' : ' gray') + '">' + src + '</span></div>'
-      + (p.ko && p.local ? '<div class="s">' + esc(p.local) + '</div>' : '') + (p.addr ? '<div class="s">' + esc(p.addr) + '</div>' : '') + '</div>'
+      + (p.ko && p.local ? '<div class="s">' + esc(p.local) + '</div>' : '') + (p.addr ? '<div class="s">' + esc(p.addr) + '</div>' : '') + (p.phone ? '<div class="s">☎ ' + esc(p.phone) + '</div>' : '') + '</div>'
       + '<button type="button" class="btn danger sm" id="placeClr">빼기</button></div>'
-      + '<details style="margin-top:.3rem"' + (p.src === 'share' ? ' open' : '') + '><summary>이름·주소 고치기</summary>'
+      + '<details style="margin-top:.3rem"' + (p.src === 'share' || p.src === 'receipt' ? ' open' : '') + '><summary>이름·주소 고치기</summary>'
       + '<label class="f" for="pKo">한국어 이름</label><input id="pKo" value="' + esc(p.ko || '') + '">'
       + '<label class="f" for="pLocal">현지 이름</label><input id="pLocal" value="' + esc(p.local || '') + '">'
-      + '<label class="f" for="pAddr">주소</label><input id="pAddr" value="' + esc(p.addr || '') + '"></details>'
-      + (gm ? '<a class="btn ghost sm" style="margin-top:.4rem" href="' + esc(gm) + '" target="_blank" rel="noopener noreferrer">구글맵에서 보기</a>' : '');
+      + '<label class="f" for="pAddr">주소</label><input id="pAddr" value="' + esc(p.addr || '') + '">'
+      + '<label class="f" for="pPhone">전화번호</label><input id="pPhone" inputmode="tel" value="' + esc(p.phone || '') + '"></details>'
+      + '<div class="row" style="margin-top:.4rem;flex-wrap:wrap">'
+      + (p.url ? '<a class="btn ghost sm" data-gm href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer">구글맵에서 보기</a>' : '')
+      + (!p.url && gmName ? '<a class="btn ghost sm" data-gm href="' + esc(gmName) + '" target="_blank" rel="noopener noreferrer">구글맵에서 찾기</a>' : '')
+      + (!p.url && gmTel ? '<a class="btn ghost sm" data-gm href="' + esc(gmTel) + '" target="_blank" rel="noopener noreferrer">전화번호로 찾기</a>' : '')
+      + '</div>'
+      + (confirmed ? '' : '<p class="hint">구글맵에서 맞는 매장을 열고 <b>공유 → 이 앱</b>을 누르면 정확한 이름·주소·지도 링크로 바뀝니다. 입력 중인 금액은 그대로 남습니다.</p>');
     $('placeClr').onclick = function () { form.place = null; $('placeQ').value = ''; renderPlaceBox(); };
-    ['pKo', 'pLocal', 'pAddr'].forEach(function (id) {
-      $(id).oninput = function () { var k = { pKo: 'ko', pLocal: 'local', pAddr: 'addr' }[id]; form.place[k] = this.value.trim(); };
+    ['pKo', 'pLocal', 'pAddr', 'pPhone'].forEach(function (id) {
+      $(id).oninput = function () { var k = { pKo: 'ko', pLocal: 'local', pAddr: 'addr', pPhone: 'phone' }[id]; form.place[k] = this.value.trim(); };
+      $(id).onchange = function () { renderPlaceBox(); };
     });
+    box.querySelectorAll('[data-gm]').forEach(function (a) { a.addEventListener('click', saveDraft); });
+  }
+
+  /* ===== 입력 중인 내용 임시 보관: 구글맵에 다녀와 공유로 돌아오면 이어서 쓴다 ===== */
+  var DRAFT_KEY = 'ledger.draft', DRAFT_TTL = 2 * 3600 * 1000;
+  function saveDraft() {
+    var dr = { at: Date.now(), editId: form.editId, cat: form.cat, pay: form.pay, place: form.place };
+    ['amt', 'cur', 'date', 'time', 'memo', 'fixed', 'dayOverride'].forEach(function (id) { dr[id] = $(id).value; });
+    /* 다른 앱으로 넘어가는 순간 페이지가 멈출 수 있어, 즉시 끝나는 localStorage에도 함께 쓴다 */
+    try { root.localStorage.setItem('ta.' + DRAFT_KEY, JSON.stringify(dr)); } catch (e) {}
+    return Store.set(DRAFT_KEY, dr).catch(function () {});
+  }
+  function clearDraft() { try { root.localStorage.removeItem('ta.' + DRAFT_KEY); } catch (e) {} return Store.set(DRAFT_KEY, null).catch(function () {}); }
+  function loadDraft() {
+    return Store.get(DRAFT_KEY).catch(function () { return null; }).then(function (dr) {
+      var ls = null; try { ls = JSON.parse(root.localStorage.getItem('ta.' + DRAFT_KEY) || 'null'); } catch (e) {}
+      if (ls && (!dr || (ls.at || 0) > (dr.at || 0))) return ls;
+      return dr;
+    });
+  }
+  function hasDraftContent() { return !!($('amt').value.trim() || form.place); }
+  function restoreDraft(dr) {
+    form.editId = dr.editId || null; form.cat = dr.cat || form.cat; form.pay = dr.pay || form.pay; form.place = dr.place || null;
+    ['amt', 'cur', 'date', 'time', 'memo', 'fixed', 'dayOverride'].forEach(function (id) { if (dr[id] != null) $(id).value = dr[id]; });
+    if (form.editId) { $('formTitle').textContent = '지출 수정'; $('saveBtn').textContent = '수정 저장'; $('cancelBtn').hidden = false; }
+    buildChips(); updateConv(); updateDayHint();
   }
   function searchPlaces(q) {
     var list = $('plist');
@@ -348,7 +381,7 @@
     };
     if (orig) S.expenses[S.expenses.indexOf(orig)] = exp; else S.expenses.push(exp);
     if (S.used.indexOf(cur) < 0 && cur !== S.trip.home) S.used.push(cur);
-    S.lastCur = cur; S.lastPay = form.pay; save();
+    S.lastCur = cur; S.lastPay = form.pay; save(); clearDraft();
     var wasEdit = !!orig; resetForm(true); fillCurSelect(); refresh();
     toast(wasEdit ? '수정했습니다' : '저장했습니다');
     if (wasEdit) showTab('list');
@@ -447,10 +480,10 @@
 
   /* ===== 설정 ===== */
   function csvText() {
-    var rows = [['일차', '날짜', '시간', '금액', '통화', '적용환율', '환산(' + S.trip.home + ')', '카테고리', '결제수단', '장소(한국어)', '장소(현지)', '주소', '장소 출처', '가이드 장소ID', '지도 링크', '메모']];
+    var rows = [['일차', '날짜', '시간', '금액', '통화', '적용환율', '환산(' + S.trip.home + ')', '카테고리', '결제수단', '장소(한국어)', '장소(현지)', '주소', '전화', '장소 출처', '가이드 장소ID', '지도 링크', '메모']];
     S.expenses.slice().sort(function (a, b) { return (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')) || (a.ts || 0) - (b.ts || 0); }).forEach(function (e) {
       var r = rateOf(e), p = e.place || {}, n = dayOf(e);
-      rows.push([n == null ? '' : n, e.date, e.time || '', e.amount, e.cur, r == null ? '' : r, r == null ? '' : roundTo(e.amount * r, cinfo(S.trip.home).dec), e.cat, e.pay, p.ko || '', p.local || '', p.addr || '', p.src || '', p.gid || '', p.url || '', e.memo || '']);
+      rows.push([n == null ? '' : n, e.date, e.time || '', e.amount, e.cur, r == null ? '' : r, r == null ? '' : roundTo(e.amount * r, cinfo(S.trip.home).dec), e.cat, e.pay, p.ko || '', p.local || '', p.addr || '', p.phone || '', p.src || '', p.gid || '', p.url || '', e.memo || '']);
     });
     return '﻿' + C.toCSV(rows);
   }
@@ -478,6 +511,12 @@
     });
     h += '<label class="f" for="addCur">통화 추가</label><div class="row"><select id="addCur" class="grow">' + CURRENCIES.map(function (c) { return '<option value="' + c[0] + '">' + c[0] + ' · ' + esc(c[2]) + '</option>'; }).join('') + '</select><button type="button" class="btn sm" id="addCurBtn">추가</button></div>'
       + '<label class="f" for="customCode">목록에 없는 통화 (영문 3글자)</label><div class="row"><input id="customCode" maxlength="3" placeholder="예: XYZ" style="text-transform:uppercase"><button type="button" class="btn sm" id="customBtn">추가</button></div></div>';
+    h += '<div class="card"><h2>영수증 AI 인식 (선택)</h2>'
+      + '<p class="hint">Google AI Studio(aistudio.google.com)에서 무료로 받은 Gemini API 키를 넣으면, 영수증에서 가게 이름·지점·주소·전화번호·결제 시각·합계를 읽습니다. 키가 없거나 인터넷이 없으면 기기 안 인식을 씁니다.</p>'
+      + '<p class="hint warn">주의: 무료 등급에서는 보낸 사진과 결과를 Google이 서비스 개선에 쓰고 사람이 검토할 수 있습니다. 카드 번호 등 민감한 부분이 찍힌 영수증은 가리고 찍거나 이 기능을 끄세요. 키는 이 기기에만 저장되고 백업 파일에는 들어가지 않습니다.</p>'
+      + '<label class="f" for="aiKey">Gemini API 키</label><div class="row"><input id="aiKey" type="password" autocomplete="off" value="' + esc(AI.key) + '" placeholder="미입력 = 사용 안 함"><button type="button" class="btn ghost sm" id="aiTest">확인</button></div>'
+      + '<label class="f" for="aiModel">모델</label><select id="aiModel">' + AI_MODELS.map(function (m) { return '<option' + (m === AI.model ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>'
+      + '<p class="hint" id="aiInfo">' + (AI.key ? '사용 중' : '사용 안 함') + '</p></div>';
     h += '<div class="card"><h2>저장 상태</h2><p class="hint" id="persistInfo">확인 중…</p>'
       + '<div class="row" style="margin-top:.5rem"><button class="btn grow" type="button" id="expCsv">CSV 저장</button><button class="btn ghost grow" type="button" id="cpCsv">CSV 복사</button></div>'
       + '<div class="row" style="margin-top:.5rem"><button class="btn grow" type="button" id="expJson">JSON 백업 저장</button><button class="btn ghost grow" type="button" id="cpJson">JSON 복사</button></div>'
@@ -493,6 +532,16 @@
       $('persistInfo').innerHTML = '저장 위치: ' + where + '<br>삭제 방지: ' + (p === true ? '켜짐' : p === false ? '<span class="warn">꺼짐 (기기 공간이 부족하면 지워질 수 있음)</span> <button type="button" class="btn ghost sm" id="persistBtn">요청</button>' : '확인 불가') + '<br>그래도 여행 중 가끔 백업해 두세요.';
       var pb = $('persistBtn'); if (pb) pb.onclick = function () { Store.persist().then(function (r) { toast(r ? '삭제 방지를 켰습니다' : '브라우저가 거절했습니다. 홈 화면에 설치하면 켜질 수 있습니다'); renderSettings(); }); };
     });
+    $('aiKey').onchange = function () { AI.key = this.value.trim(); saveAI(); $('aiInfo').textContent = AI.key ? '키를 저장했습니다. "확인"으로 작동을 시험하세요.' : '사용 안 함'; };
+    $('aiModel').onchange = function () { AI.model = this.value; saveAI(); };
+    $('aiTest').onclick = function () {
+      AI.key = $('aiKey').value.trim(); saveAI();
+      if (!AI.key) { $('aiInfo').textContent = '키를 먼저 넣으세요.'; return; }
+      $('aiInfo').textContent = '확인 중…';
+      var c = d.createElement('canvas'); c.width = 64; c.height = 64; var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64);
+      aiRecognize(canvasJpeg(c, 64)).then(function () { $('aiInfo').textContent = '작동합니다 (' + AI.model + ').'; renderSettingsModelOnly(); }, function (e) { $('aiInfo').textContent = aiErrMsg(e); });
+    };
+    function renderSettingsModelOnly() { var m = $('aiModel'); if (m) m.value = AI.model; }
     $('setName').onchange = function () { S.trip.name = this.value.trim() || '여행 경비'; save(); renderHeader(); };
     $('setStart').onchange = function () { S.trip.start = this.value; save(); refresh(); updateDayHint(); };
     $('setEnd').onchange = function () { S.trip.end = this.value; save(); };
@@ -590,14 +639,99 @@
       });
     });
   }
+
+  /* ===== 영수증 AI 인식 (선택 기능: 사용자가 자기 Gemini API 키를 넣었을 때만) =====
+     키는 이 기기 저장소에만 두고 백업(JSON)에도 넣지 않는다. 실패하면 기기 안 인식으로 넘어간다. */
+  var AI_KEY = 'ai.settings';
+  var AI_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
+  var AI = { key: '', model: AI_MODELS[0] };
+  function aiReady() { return !!AI.key && root.navigator.onLine !== false; }
+  function saveAI() { return Store.set(AI_KEY, AI).catch(function () {}); }
+  var AI_PROMPT = '이 사진은 가게 영수증입니다. 인쇄된 내용만 근거로 아래 항목을 JSON으로 답하세요. 보이지 않거나 확실하지 않으면 빈 문자열 또는 null로 두고 추측하지 마세요.\n'
+    + '- store_name: 영수증에 인쇄된 가게(상호) 이름, 원문 언어 그대로\n- branch: 지점명(예: 難波店), 없으면 빈값\n- store_name_ko: store_name을 한국어로 읽은 이름(음차 또는 번역). 원문이 한국어면 빈값\n'
+    + '- address: 가게 주소, 원문 그대로\n- phone: 가게 전화번호(TEL). 카드번호·승인번호·회원번호는 절대 넣지 마세요\n'
+    + '- date: 결제일 YYYY-MM-DD\n- time: 결제 시각 HH:MM (24시간)\n- total: 실제로 낸 최종 합계 금액(세금 포함, 숫자만). 소계·받은 돈·거스름돈·세금액이 아님\n- currency: ISO 통화코드(예: JPY)\n'
+    + '품목 목록은 필요 없습니다.';
+  var AI_SCHEMA = { type: 'OBJECT', properties: {
+    store_name: { type: 'STRING' }, branch: { type: 'STRING' }, store_name_ko: { type: 'STRING' }, address: { type: 'STRING' },
+    phone: { type: 'STRING' }, date: { type: 'STRING' }, time: { type: 'STRING' }, total: { type: 'NUMBER', nullable: true }, currency: { type: 'STRING' }
+  } };
+  function canvasJpeg(cv, maxSide) {
+    var sc = Math.min(1, maxSide / Math.max(cv.width, cv.height)), o = cv;
+    if (sc < 1) { o = d.createElement('canvas'); o.width = Math.round(cv.width * sc); o.height = Math.round(cv.height * sc); o.getContext('2d').drawImage(cv, 0, 0, o.width, o.height); }
+    return o.toDataURL('image/jpeg', 0.82).split(',')[1];
+  }
+  function aiCall(model, b64) {
+    var ctl = root.AbortController ? new root.AbortController() : null, t = ctl ? setTimeout(function () { ctl.abort(); }, 30000) : null;
+    var body = { contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: AI_PROMPT }] }],
+      generationConfig: { responseMimeType: 'application/json', responseSchema: AI_SCHEMA, temperature: 0 } };
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': AI.key }, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      if (t) clearTimeout(t);
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error((j.error && j.error.message) || ('http ' + r.status)); e.status = r.status; throw e; }
+        var txt = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts.map(function (x) { return x.text || ''; }).join('');
+        if (!txt) throw new Error('empty');
+        return JSON.parse(txt.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+      });
+    }, function (e) { if (t) clearTimeout(t); throw e; });
+  }
+  /* 설정한 모델이 없어졌으면(404) 다음 모델로 */
+  function aiRecognize(b64) {
+    var list = [AI.model].concat(AI_MODELS.filter(function (m) { return m !== AI.model; })), i = 0;
+    function next(lastErr) {
+      if (i >= list.length) return Promise.reject(lastErr || new Error('no model'));
+      var m = list[i++];
+      return aiCall(m, b64).then(function (o) { if (m !== AI.model) { AI.model = m; saveAI(); } return o; }, function (e) {
+        if (e.status === 404) return next(e);
+        throw e;
+      });
+    }
+    return next();
+  }
+  function aiErrMsg(e) {
+    var st = e && e.status;
+    if (st === 400 || st === 401 || st === 403) return 'AI 키가 올바르지 않거나 권한이 없습니다(' + st + '). 설정에서 키를 확인하세요.';
+    if (st === 429) return 'AI 무료 사용 한도를 넘었습니다(429). 잠시 후 다시 하거나 기기 안 인식을 씁니다.';
+    if (e && e.name === 'AbortError') return 'AI 응답이 너무 늦습니다.';
+    return 'AI 인식에 실패했습니다' + (st ? '(' + st + ')' : '') + '.';
+  }
+  function applyAiResult(r, cur) {
+    if (r.currency && r.currency !== cur && (CURRENCIES.some(function (c) { return c[0] === r.currency; }))) {
+      if (S.used.indexOf(r.currency) < 0 && r.currency !== S.trip.home) { S.used.push(r.currency); save(); }
+      fillCurSelect(); $('cur').value = r.currency;
+    }
+    if (r.total != null) $('amt').value = String(r.total);
+    if (r.date) $('date').value = r.date;
+    if (r.time) $('time').value = r.time;
+    if ((r.local || r.ko) && !form.place) {
+      form.place = { src: 'receipt', ko: r.ko, local: r.local, addr: r.addr, phone: r.phone, url: '' };
+      $('placeQ').value = ''; renderPlaceBox();
+    }
+    $('cands').innerHTML = '';
+    updateConv(); updateDayHint();
+  }
   function runOCR(file) {
     if (!file) return;
     var pv = $('preview'); pv.src = URL.createObjectURL(file); pv.style.display = 'block';
     $('cands').innerHTML = ''; $('rawBox').hidden = true;
     var prog = $('ocrProg'), bar = prog.firstElementChild; prog.hidden = false; bar.style.width = '3%';
-    var cur = $('cur').value, dec = cinfo(cur).dec, cv;
+    var cur = $('cur').value, dec = cinfo(cur).dec, cv, aiNote = '';
     setStatus('이미지 준비 중…');
-    prepImage(file).then(function (c) { cv = c; setStatus('인식 엔진 불러오는 중… (처음엔 인터넷 필요)'); return loadTesseract(); })
+    prepImage(file).then(function (c) {
+      cv = c;
+      if (!aiReady()) return null;
+      setStatus('AI로 영수증 읽는 중… (사진을 Google에 보냅니다)'); bar.style.width = '30%';
+      return aiRecognize(canvasJpeg(c.gray, 1600)).then(function (o) { return C.normalizeAiReceipt(o, dec); }, function (e) { aiNote = aiErrMsg(e) + ' 기기 안 인식으로 바꿉니다. '; return null; });
+    }).then(function (ai) {
+      if (ai && (ai.total != null || ai.local)) {
+        applyAiResult(ai, cur);
+        setStatus('AI 인식 완료. 금액·가게를 확인하세요.' + (form.place && form.place.src === 'receipt' ? ' 구글맵에서 매장을 찾아 공유하면 정확한 정보로 바뀝니다.' : '') + (ai.total == null ? ' 합계는 찾지 못해 비워 두었습니다.' : ''));
+        throw { done: true };
+      }
+      setStatus(aiNote + '인식 엔진 불러오는 중… (처음엔 인터넷 필요)'); return loadTesseract();
+    })
       .then(function () {
         return root.Tesseract.createWorker(ocrLang(cur), 1, { logger: function (m) { if (m && typeof m.progress === 'number') { bar.style.width = Math.max(5, Math.round(m.progress * 100)) + '%'; setStatus('인식 중… (' + (m.status || '') + ')'); } } });
       })
@@ -608,13 +742,18 @@
         if (p.confident) $('amt').value = String(p.best); /* 합계 키워드·¥ 표시가 붙은 후보일 때만 자동 입력 */
         if (p.date) $('date').value = p.date;
         if (p.time) $('time').value = p.time;
-        if (p.merchant && !form.place && !$('placeQ').value) $('placeQ').value = p.merchant;
+        var phone = C.findPhone(text);
+        if (p.merchant && !form.place && !$('placeQ').value) {
+          var sp = C.splitPlaceName(p.merchant), hasKo = /[\uac00-\ud7a3]/.test(p.merchant);
+          form.place = { src: 'receipt', ko: hasKo ? (sp.ko || p.merchant) : '', local: hasKo ? sp.local : p.merchant, addr: '', phone: phone, url: '' };
+          renderPlaceBox();
+        } else if (phone && form.place && !form.place.phone && form.place.src !== 'guide' && form.place.src !== 'share') { form.place.phone = phone; renderPlaceBox(); }
         $('cands').innerHTML = p.candidates.map(function (c, i) { return '<button type="button" class="chip' + (i === 0 && p.confident ? ' on' : '') + '" data-v="' + c.value + '">' + num(c.value, dec) + '</button>'; }).join('');
         $('cands').querySelectorAll('[data-v]').forEach(function (b) { b.onclick = function () { $('amt').value = b.dataset.v; $('cands').querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); updateConv(); }; });
         setStatus(p.confident ? '인식 완료. 합계가 맞는지 꼭 확인하세요. 틀리면 후보를 누르거나 직접 고치세요.' : (p.best != null ? '합계를 확실히 찾지 못해 금액은 비워 두었습니다. 아래 후보를 누르거나 직접 입력하세요.' : '금액을 찾지 못했습니다. 원문을 보고 직접 입력하세요.'));
         updateConv(); updateDayHint();
       })
-      .catch(function (e) { setStatus(e && e.message === 'engine' ? '인식 엔진을 불러오지 못했습니다(인터넷 필요). 사진을 보며 직접 입력하세요.' : '인식에 실패했습니다. 사진을 보며 직접 입력하세요.'); })
+      .catch(function (e) { if (e && e.done) return; setStatus(aiNote + (e && e.message === 'engine' ? '인식 엔진을 불러오지 못했습니다(인터넷 필요). 사진을 보며 직접 입력하세요.' : '인식에 실패했습니다. 사진을 보며 직접 입력하세요.')); })
       .then(function () { prog.hidden = true; });
   }
 
@@ -626,12 +765,17 @@
     if (!title && !text && !url) return;
     try { root.history.replaceState(null, '', root.location.pathname); } catch (e) {}
     var p = C.parseShare(title, text, url);
-    if (!p.name && !p.url) { toast('공유받은 내용에서 장소를 찾지 못했습니다'); return; }
-    resetForm(); showTab('add');
-    form.place = { src: 'share', ko: p.ko, local: p.local, addr: p.address, url: p.url };
-    if (!form.place.ko && !form.place.local) form.place.local = p.name;
-    renderPlaceBox();
-    toast('공유받은 장소를 넣었습니다. 이름·주소를 확인하세요');
+    if (!p.name && !p.url) { toast('공유받은 내용에서 장소를 찾지 못했습니다'); return Promise.resolve(); }
+    return loadDraft().then(function (dr) {
+      resetForm(); showTab('add');
+      var fresh = dr && dr.at && Date.now() - dr.at < DRAFT_TTL;
+      if (fresh) restoreDraft(dr);
+      var prev = fresh && dr.place ? dr.place : {};
+      form.place = { src: 'share', ko: p.ko || prev.ko || '', local: p.local || p.name || prev.local || '', addr: p.address || prev.addr || '', phone: prev.phone || '', url: p.url };
+      renderPlaceBox();
+      clearDraft();
+      toast(fresh ? '구글맵 매장으로 바꿨습니다. 금액 등 입력은 그대로입니다' : '공유받은 장소를 넣었습니다. 이름·주소를 확인하세요');
+    });
   }
 
   /* ===== 시작 ===== */
@@ -652,7 +796,9 @@
     $('placeQ').onfocus = function () { loadPlaces(); };
     $('placeQ').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); setManualPlace(this.value); $('plist').classList.remove('on'); } };
     $('saveBtn').onclick = saveExpense;
-    $('cancelBtn').onclick = function () { resetForm(); showTab('list'); };
+    d.addEventListener('visibilitychange', function () { if (d.visibilityState === 'hidden' && hasDraftContent()) saveDraft(); });
+    root.addEventListener('pagehide', function () { if (hasDraftContent()) saveDraft(); });
+    $('cancelBtn').onclick = function () { resetForm(); clearDraft(); showTab('list'); };
     $('fileCam').onchange = function () { runOCR(this.files[0]); this.value = ''; };
     $('fileGal').onchange = function () { runOCR(this.files[0]); this.value = ''; };
   }
@@ -673,6 +819,9 @@
         if (old) toast('이전 가계부 기록 ' + old.expenses.length + '건을 가져왔습니다');
       }
       Store.persisted().then(function (p) { if (p === false) Store.persist(); });
+      return Store.get(AI_KEY).catch(function () { return null; });
+    }).then(function (ai) {
+      if (ai && typeof ai.key === 'string') AI = { key: ai.key, model: AI_MODELS.indexOf(ai.model) >= 0 ? ai.model : AI_MODELS[0] };
       bindStatic(); fillCurSelect(); buildChips(); resetForm(); setMode('manual');
       renderHeader(); showTab('sum');
       handleShare();
