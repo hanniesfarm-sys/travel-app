@@ -1,6 +1,6 @@
 /* 서비스워커: 앱 파일을 기기에 저장해 비행기 모드에서도 열리게 한다.
    배포할 때마다 VERSION을 올려야 새 버전이 설치된다. 사용자 기록(IndexedDB)은 건드리지 않는다. */
-const VERSION = 'v2.1.0';
+const VERSION = 'v2.1.2';
 const CACHE = 'travel-app-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest',

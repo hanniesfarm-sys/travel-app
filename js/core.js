@@ -35,7 +35,8 @@
   }
 
   function normText(t) {
-    return toHalfWidth(t).replace(/[，､]/g, ',').replace(/[．]/g, '.').replace(/[￥]/g, '¥');
+    return toHalfWidth(t).replace(/[，､]/g, ',').replace(/[．]/g, '.').replace(/[￥]/g, '¥')
+      .replace(/(\d),[ \t]+(\d{3})(?!\d)/g, '$1,$2');
   }
 
   function findDate(text) {
@@ -58,10 +59,12 @@
     var dec = o.decimals || 0;
     var text = normText(raw);
     var lines = text.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
-    var KEY = /(合\s*計|総\s*計|合\s*计|總\s*計|总\s*计|お?\s*会\s*計|ご?\s*請\s*求|税\s*込|TOTAL|AMOUNT\s*DUE|BALANCE\s*DUE|합\s*계|총\s*액|결제\s*금액|청구\s*금액)/i;
+    var KEY = /(合\s*計|総\s*計|合\s*计|總\s*計|总\s*计|お?\s*会\s*計|ご?\s*請\s*求|税\s*込|TOTAL|AMOUNT\s*DUE|BALANCE\s*DUE|金\s*額|お?\s*支\s*払|決\s*済|합\s*계|총\s*액|결제\s*금액|청구\s*금액)/i;
+    /* 금액이 아닌 번호·코드가 적힌 줄(카드 매출표의 단말/승인/전표번호 등) */
+    var IDL = /(番\s*号|番\s*号|会\s*員|端\s*末|TERM|MERCHANT|ACCT|APP\s*CODE|TRAN\s*N|承\s*認|処\s*理|伝\s*票|有\s*効\s*期\s*限|区\s*分|\bARC\b|\bATC\b|\bAID\b|電\s*話|\bTEL\b)/i;
     var BAD = /(小\s*計|小\s*计|SUB\s*-?\s*TOTAL|預\s*り|預\s*かり|お?\s*釣|つり|CHANGE|TENDER|CASH|現\s*金|소\s*계|받은\s*금액|거스름|ポイント|POINT|消費税|内\s*税|税\s*額|\bTAX\b|\bVAT\b)/i;
     var DATEL = /(20\d{2})\s*[\/.\-年]\s*\d{1,2}\s*[\/.\-月]/;
-    var NUM = /(¥|\$|€|£|₩)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(円|원|yen|JPY|KRW)?/gi;
+    var NUM = /(¥|\$|€|£|₩|\\|Y(?=\s?\d))?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(円|원|yen|JPY|KRW)?/gi;
     function nums(line) {
       var out = [], m; NUM.lastIndex = 0;
       while ((m = NUM.exec(line))) {
@@ -69,8 +72,10 @@
         var hasSym = !!(m[1] || m[4]);
         if (/[\d\/\-:.]/.test(prev) && !hasSym) continue;
         if (/[\/:\-]/.test(next)) continue;
+        if (/[*＊]/.test(prev) || /[*＊]/.test(next)) continue;
         var digits = m[2].replace(/,/g, '');
         if (digits.length >= 7 && !hasSym) continue;
+        if (digits.length >= 6 && m[2].indexOf(',') < 0 && !hasSym) continue;
         var v = parseInt(digits, 10);
         if (dec > 0 && m[3]) v = parseFloat(digits + '.' + m[3]);
         if (!(v > 0)) continue;
@@ -82,7 +87,7 @@
     for (var li = 0; li < lines.length; li++) {
       var line = lines[li];
       if (DATEL.test(line)) continue;
-      var ns = nums(line), isKey = KEY.test(line), isBad = BAD.test(line);
+      var ns = nums(line), isBad = BAD.test(line) || IDL.test(line), isKey = KEY.test(line) && !isBad;
       if (isKey && !ns.length && li + 1 < lines.length) { ns = nums(lines[li + 1]); ns.forEach(function (n) { n.next = true; }); }
       if (!ns.length) continue;
       if (isKey) ns.forEach(function (n, k) { cands.push({ value: n.value, score: (k === 0 ? 10 : 1) + (n.sym ? 2 : 0) + (n.next ? -1 : 0) }); });
@@ -97,7 +102,38 @@
       var L = lines[k];
       if (L.length >= 3 && /[A-Za-z぀-ヿ㐀-鿿가-힣]/.test(L) && !KEY.test(L) && !DATEL.test(L)) { merchant = L.slice(0, 40); break; }
     }
-    return { candidates: uniq.slice(0, 6), best: uniq.length ? uniq[0].value : null, date: findDate(text), time: findTime(text), merchant: merchant };
+    return { candidates: uniq.slice(0, 6), best: uniq.length ? uniq[0].value : null, confident: uniq.length > 0 && uniq[0].score >= 3, date: findDate(text), time: findTime(text), merchant: merchant };
+  }
+
+  /* ===== 영수증 사진 전처리 (순수 함수: 흑백 픽셀 배열 기준) ===== */
+  /* Otsu 임계값: 밝은 종이와 어두운 배경(나무 탁자 등)을 가르는 값 */
+  function otsuThreshold(gray) {
+    var hist = new Array(256).fill(0), i, n = gray.length;
+    for (i = 0; i < n; i++) hist[gray[i]]++;
+    var sum = 0; for (i = 0; i < 256; i++) sum += i * hist[i];
+    var sumB = 0, wB = 0, best = -1, th = 128;
+    for (var t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue;
+      var wF = n - wB; if (!wF) break;
+      sumB += t * hist[t];
+      var mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
+      if (v > best) { best = v; th = t; }
+    }
+    return th;
+  }
+  /* 종이 영역: 밝은 픽셀이 25% 넘는 행·열의 바깥 범위. 너무 작거나(8% 미만) 사진 전체(92% 이상)면 null → 자르지 않음 */
+  function paperBox(gray, w, h) {
+    var th = otsuThreshold(gray), colN = new Array(w).fill(0), rowN = new Array(h).fill(0), x, y;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (gray[y * w + x] > th) { colN[x]++; rowN[y]++; }
+    var x0 = -1, x1 = -1, y0 = -1, y1 = -1;
+    for (x = 0; x < w; x++) if (colN[x] / h > 0.25) { if (x0 < 0) x0 = x; x1 = x; }
+    for (y = 0; y < h; y++) if (rowN[y] / w > 0.25) { if (y0 < 0) y0 = y; y1 = y; }
+    if (x0 < 0 || y0 < 0) return null;
+    var pad = Math.round(0.02 * Math.max(x1 - x0, y1 - y0));
+    x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+    var frac = ((x1 - x0 + 1) * (y1 - y0 + 1)) / (w * h);
+    if (frac < 0.08 || frac > 0.92) return null;
+    return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
   }
 
   /* 가이드북 핀 이름 → 한국어/현지 이름. "[A] 돈카츠 야스시로 (康四郎) (とんかつ 康四郎)" */
@@ -168,7 +204,7 @@
 
   var Core = {
     pad2: pad2, evalExpr: evalExpr, normText: normText, findDate: findDate, findTime: findTime,
-    parseReceipt: parseReceipt, splitPlaceName: splitPlaceName, parseShare: parseShare,
+    parseReceipt: parseReceipt, otsuThreshold: otsuThreshold, paperBox: paperBox, splitPlaceName: splitPlaceName, parseShare: parseShare,
     effectiveDate: effectiveDate, dayNumber: dayNumber, aggregate: aggregate, toCSV: toCSV
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;
