@@ -38,10 +38,12 @@
 
 - 영수증 인식(Tesseract.js)은 실제 영수증 사진으로 시험하지 않았습니다. 첫 사용 때 인터넷이 필요합니다.
 - 구글맵 "공유"로 넘어오는 내용(이름·주소·링크)의 형식은 실기기에서 확인하지 않았습니다. 넘어온 값은 화면에서 확인·수정합니다.
+- 자동 환율은 공개 참고 환율(api.frankfurter.dev, 실패 시 open.er-api.com)입니다. 카드사·환전소 환율과 다르며, 실제 앱에서의 조회는 아직 실기기로 확인하지 않았습니다. open.er-api.com은 이용 시 출처 표기("Rates By Exchange Rate API")를 요구하는데 아직 화면에 넣지 않았습니다.
 - 구글 장소 검색 API(Places API)는 아직 넣지 않았습니다. 카드 등록·키 관리·약관(장소 ID만 장기 저장 가능) 검토 후 선택 모듈로 추가합니다.
 
 ## 시도했다가 바꾼 것 (Negative Log)
 
+- 환율 자동 조회: 두 API 모두 서버 응답 헤더로 CORS 허용(`access-control-allow-origin: *`)과 JPY→KRW 조회를 확인함. 환율 키가 필요한 유료 API는 쓰지 않음.
 - v1 단일 HTML(localStorage): 파일을 직접 열거나 아티팩트로 열면 기록 유지가 보장되지 않음 → GitHub Pages + 서비스워커 + IndexedDB로 전환.
 - ChatGPT 라이브러리 링크(`chatgpt.com/library?...`)는 로그인 장벽으로 외부에서 받을 수 없음 → 필요한 파일은 직접 업로드.
 - GitHub 연결을 커스텀 커넥터(api.githubcopilot.com/mcp, 자체 OAuth)로 하려던 경로는 사용하지 않음 → claude.ai의 GitHub 플러그인 연결 + Claude GitHub App 설치로 해결.
