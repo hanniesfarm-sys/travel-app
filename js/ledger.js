@@ -554,17 +554,41 @@
     if (cur === 'CNY') return 'chi_sim+eng'; if (cur === 'TWD' || cur === 'HKD' || cur === 'MOP') return 'chi_tra+eng';
     return 'eng';
   }
+  /* 사진 → { bin: 종이만 잘라 흑백 이진화(1차 시도), gray: 대비만 높인 원본/잘라낸 그림(2차 시도) } */
   function prepImage(file) {
     var p = root.createImageBitmap ? createImageBitmap(file, { imageOrientation: 'from-image' }) : Promise.reject();
     return p.catch(function () { return new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = rej; im.src = URL.createObjectURL(file); }); })
       .then(function (bmp) {
         var w = bmp.width, h = bmp.height, sc = Math.min(1, 1800 / Math.max(w, h));
-        var cv = d.createElement('canvas'); cv.width = Math.round(w * sc); cv.height = Math.round(h * sc);
-        var ctx = cv.getContext('2d'); ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
-        var id = ctx.getImageData(0, 0, cv.width, cv.height), px = id.data;
-        for (var i = 0; i < px.length; i += 4) { var g = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; g = (g - 128) * 1.3 + 128; g = g < 0 ? 0 : g > 255 ? 255 : g; px[i] = px[i + 1] = px[i + 2] = g; }
-        ctx.putImageData(id, 0, 0); return cv;
+        var cw = Math.round(w * sc), ch = Math.round(h * sc);
+        var cv = d.createElement('canvas'); cv.width = cw; cv.height = ch;
+        var ctx = cv.getContext('2d'); ctx.drawImage(bmp, 0, 0, cw, ch);
+        var id = ctx.getImageData(0, 0, cw, ch), px = id.data, g = new Uint8Array(cw * ch), i;
+        for (i = 0; i < g.length; i++) g[i] = Math.round(0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]);
+        var box = C.paperBox(g, cw, ch) || { x: 0, y: 0, w: cw, h: ch };
+        function crop(binarize) {
+          var o = d.createElement('canvas'); o.width = box.w; o.height = box.h;
+          var octx = o.getContext('2d'), oid = octx.createImageData(box.w, box.h), od = oid.data, cg = new Uint8Array(box.w * box.h), x, y;
+          for (y = 0; y < box.h; y++) for (x = 0; x < box.w; x++) cg[y * box.w + x] = g[(box.y + y) * cw + box.x + x];
+          var th = binarize ? C.otsuThreshold(cg) * 0.9 : 0;
+          for (i = 0; i < cg.length; i++) {
+            var v = binarize ? (cg[i] > th ? 255 : 0) : Math.max(0, Math.min(255, (cg[i] - 128) * 1.3 + 128));
+            od[i * 4] = od[i * 4 + 1] = od[i * 4 + 2] = v; od[i * 4 + 3] = 255;
+          }
+          octx.putImageData(oid, 0, 0); return o;
+        }
+        return { bin: crop(true), gray: crop(false) };
       });
+  }
+  /* 1차: 이진화 + 한 단(PSM 6). 합계를 확실히 못 찾으면 2차: 대비 보정 + 자동 분할(PSM 3) */
+  function recognizeBest(worker, imgs, dec) {
+    function txt(r) { return (r && r.data && r.data.text) || ''; }
+    return worker.setParameters({ tessedit_pageseg_mode: '6' }).then(function () { return worker.recognize(imgs.bin); }).then(function (r1) {
+      if (C.parseReceipt(txt(r1), { decimals: dec }).confident) return r1;
+      return worker.setParameters({ tessedit_pageseg_mode: '3' }).then(function () { return worker.recognize(imgs.gray); }).then(function (r2) {
+        return C.parseReceipt(txt(r2), { decimals: dec }).confident ? r2 : (C.parseReceipt(txt(r2), { decimals: dec }).best != null ? r2 : r1);
+      });
+    });
   }
   function runOCR(file) {
     if (!file) return;
@@ -577,17 +601,17 @@
       .then(function () {
         return root.Tesseract.createWorker(ocrLang(cur), 1, { logger: function (m) { if (m && typeof m.progress === 'number') { bar.style.width = Math.max(5, Math.round(m.progress * 100)) + '%'; setStatus('인식 중… (' + (m.status || '') + ')'); } } });
       })
-      .then(function (worker) { return worker.recognize(cv).then(function (r) { worker.terminate(); return r; }); })
+      .then(function (worker) { return recognizeBest(worker, cv, dec).then(function (r) { worker.terminate(); return r; }, function (e) { worker.terminate(); throw e; }); })
       .then(function (r) {
         var text = (r && r.data && r.data.text) || '', p = C.parseReceipt(text, { decimals: dec });
         $('rawText').textContent = text; $('rawBox').hidden = false;
-        if (p.best != null) $('amt').value = String(p.best);
+        if (p.confident) $('amt').value = String(p.best); /* 합계 키워드·¥ 표시가 붙은 후보일 때만 자동 입력 */
         if (p.date) $('date').value = p.date;
         if (p.time) $('time').value = p.time;
         if (p.merchant && !form.place && !$('placeQ').value) $('placeQ').value = p.merchant;
-        $('cands').innerHTML = p.candidates.map(function (c, i) { return '<button type="button" class="chip' + (i === 0 ? ' on' : '') + '" data-v="' + c.value + '">' + num(c.value, dec) + '</button>'; }).join('');
+        $('cands').innerHTML = p.candidates.map(function (c, i) { return '<button type="button" class="chip' + (i === 0 && p.confident ? ' on' : '') + '" data-v="' + c.value + '">' + num(c.value, dec) + '</button>'; }).join('');
         $('cands').querySelectorAll('[data-v]').forEach(function (b) { b.onclick = function () { $('amt').value = b.dataset.v; $('cands').querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); updateConv(); }; });
-        setStatus(p.best != null ? '인식 완료. 합계가 맞는지 꼭 확인하세요. 틀리면 후보를 누르거나 직접 고치세요.' : '금액을 찾지 못했습니다. 원문을 보고 직접 입력하세요.');
+        setStatus(p.confident ? '인식 완료. 합계가 맞는지 꼭 확인하세요. 틀리면 후보를 누르거나 직접 고치세요.' : (p.best != null ? '합계를 확실히 찾지 못해 금액은 비워 두었습니다. 아래 후보를 누르거나 직접 입력하세요.' : '금액을 찾지 못했습니다. 원문을 보고 직접 입력하세요.'));
         updateConv(); updateDayHint();
       })
       .catch(function (e) { setStatus(e && e.message === 'engine' ? '인식 엔진을 불러오지 못했습니다(인터넷 필요). 사진을 보며 직접 입력하세요.' : '인식에 실패했습니다. 사진을 보며 직접 입력하세요.'); })
