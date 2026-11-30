@@ -55,4 +55,19 @@ eq('confident no (빈 텍스트)',C.parseReceipt('',{decimals:0}).confident,fals
   eq('paperBox all bright',C.paperBox(new Uint8Array(W*H).fill(220),W,H),null);
   eq('otsu splits',(function(t){return t>=90&&t<220;})(C.otsuThreshold(g)),true);
 })();
+
+// v2.2: 전화번호·AI 결과 정리·구글맵 검색
+eq('phone TEL line',C.findPhone('ラーメン一蘭 難波店\n大阪市中央区難波1-1-1\nTEL 06-6211-0000\nカード ****-****-****-1234'),'06-6211-0000');
+eq('phone fullwidth',C.findPhone('電話：０７５－２２１－１２３４'),'075-221-1234');
+eq('phone skip card/date',C.findPhone('2026-11-30 12:00\n承認番号 123-456-7890\nVISA 4111-1111-1111-1111'),'');
+eq('phone no label',C.findPhone('ダイソー なんば店\n06-1234-5678'),'06-1234-5678');
+const n=C.normalizeAiReceipt({store_name:'一蘭',branch:'難波店',store_name_ko:'이치란',address:'大阪市中央区',phone:'TEL 06-6211-0000',date:'2026-11-30',time:'21:05',total:'¥1,625',currency:'jpy'},0);
+eq('ai norm',[n.local,n.ko,n.phone,n.total,n.currency,n.date,n.time],['一蘭 難波店','이치란','06-6211-0000',1625,'JPY','2026-11-30','21:05']);
+const n2=C.normalizeAiReceipt({store_name:'X',date:'30/11/2026',time:'9:5',total:0,currency:'dollars'},0);
+eq('ai norm invalid',[n2.date,n2.time,n2.total,n2.currency],['','',null,'']);
+eq('ai yen',C.normalizeAiReceipt({currency:'yen'},0).currency,'JPY');
+eq('ai norm branch dup',C.normalizeAiReceipt({store_name:'一蘭 難波店',branch:'難波店'},0).local,'一蘭 難波店');
+eq('maps by name',C.mapsSearchUrl({local:'一蘭',addr:'大阪'},false),'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('一蘭 大阪'));
+eq('maps by phone',C.mapsSearchUrl({local:'一蘭',phone:'06-6211-0000'},true),'https://www.google.com/maps/search/?api=1&query=06-6211-0000');
+eq('maps empty',C.mapsSearchUrl({},false),'');
 process.exit(fail?1:0);
