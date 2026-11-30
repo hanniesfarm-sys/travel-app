@@ -79,7 +79,7 @@
 
   /* ===== 상태 ===== */
   function newState(cfg) {
-    return { v: 2, trip: JSON.parse(JSON.stringify(cfg)), rates: {}, used: (cfg.currencies || []).slice(), custom: [], expenses: [], lastCur: (cfg.currencies || [])[0] || cfg.home, lastPay: (cfg.payments || [])[0] || '현금' };
+    return { v: 2, trip: JSON.parse(JSON.stringify(cfg)), markup: 0, rates: {}, used: (cfg.currencies || []).slice(), custom: [], expenses: [], lastCur: (cfg.currencies || [])[0] || cfg.home, lastPay: (cfg.payments || [])[0] || '현금' };
   }
   function normalize(st) {
     var base = newState(CFG);
@@ -244,11 +244,13 @@
     if (r == null) {
       $('conv').innerHTML = '<span class="warn">' + esc(cur) + ' 환율이 없습니다. 저장은 되지만 합계에는 환율 입력 후 반영됩니다.</span>';
       ir.hidden = false;
-      ir.innerHTML = '<label class="f" for="inlineRateIn">' + ci.unit + ' ' + esc(cur) + ' = ? ' + esc(home) + '</label><div class="row"><input id="inlineRateIn" type="text" inputmode="decimal" placeholder="환전·카드 앱 기준"><button type="button" class="btn sm" id="inlineRateBtn">환율 저장</button></div>';
+      ir.innerHTML = '<button type="button" class="btn ghost block" id="inlineAutoBtn" style="margin-top:.5rem">최신 환율 자동으로 받기</button>'
+        + '<label class="f" for="inlineRateIn">또는 직접 입력: ' + ci.unit + ' ' + esc(cur) + ' = ? ' + esc(home) + '</label><div class="row"><input id="inlineRateIn" type="text" inputmode="decimal" placeholder="환전·카드 앱 기준"><button type="button" class="btn sm" id="inlineRateBtn">환율 저장</button></div>';
       $('inlineRateBtn').onclick = function () { setRate(cur, $('inlineRateIn').value, true); };
+      $('inlineAutoBtn').onclick = function () { manualAuto(cur); };
       return;
     }
-    $('conv').innerHTML = (amt > 0 ? '<b>≈ ' + homeMoney(amt * r) + '</b> · ' : '') + ci.unit + ' ' + esc(cur) + ' = ' + num(r * ci.unit, 2) + ' ' + esc(home) + ' <span class="hint">(직접 입력 ' + esc(S.rates[cur].updated || '') + ')</span>';
+    $('conv').innerHTML = (amt > 0 ? '<b>≈ ' + homeMoney(amt * r) + '</b> · ' : '') + ci.unit + ' ' + esc(cur) + ' = ' + num(r * ci.unit, 2) + ' ' + esc(home) + ' <span class="hint">(' + esc(rateSrc(S.rates[cur])) + ')</span>';
   }
 
   /* --- 장소 --- */
@@ -362,7 +364,7 @@
     var ci = cinfo(cur), v = C.evalExpr(input);
     if (!(v > 0)) { toast('환율을 숫자로 입력하세요'); return; }
     var perOne = v / ci.unit, prev = S.rates[cur] ? S.rates[cur].rate : null;
-    S.rates[cur] = { rate: perOne, updated: today() };
+    S.rates[cur] = { rate: perOne, updated: today(), src: 'manual', at: Date.now() };
     if (S.used.indexOf(cur) < 0) S.used.push(cur);
     var nullRated = 0, otherRated = 0;
     S.expenses.forEach(function (e) {
@@ -377,6 +379,70 @@
         { label: '모두 적용', cls: '', fn: function () { S.expenses.forEach(function (e) { if (e.cur === cur && e.homeFixed == null) e.rate = perOne; }); save(); refresh(); toast('적용했습니다'); } }
       ]);
     } else toast('환율을 저장했습니다' + (nullRated ? ' (환율 없던 ' + nullRated + '건 반영)' : ''));
+  }
+
+  /* ===== 환율 자동 조회 =====
+     공개 참고 환율(하루 1~수 회 갱신)이라 카드사·환전소 적용 환율과 다릅니다.
+     직접 입력한 환율은 자동으로 덮어쓰지 않고, 저장된 지출의 환율도 바꾸지 않습니다(환율이 없던 건만 채움). */
+  var RATE_TTL = 6 * 3600 * 1000;
+  function rateSrc(r) {
+    if (!r) return '';
+    return r.src === 'auto' ? '자동 · ' + (r.asof || r.updated) + ' 기준' + (+S.markup ? ' · +' + S.markup + '%' : '') : '직접 입력 · ' + (r.updated || '');
+  }
+  function fetchJSON(url) {
+    var ctl = root.AbortController ? new root.AbortController() : null;
+    var t = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : null;
+    return fetch(url, ctl ? { signal: ctl.signal } : undefined).then(function (r) {
+      if (t) clearTimeout(t); if (!r.ok) throw new Error('http ' + r.status); return r.json();
+    }, function (e) { if (t) clearTimeout(t); throw e; });
+  }
+  function fetchRate(cur) {
+    var home = S.trip.home;
+    return fetchJSON('https://api.frankfurter.dev/v2/rates?base=' + encodeURIComponent(cur) + '&quotes=' + encodeURIComponent(home)).then(function (a) {
+      var x = Array.isArray(a) ? a[0] : null;
+      if (!x || !(x.rate > 0)) throw new Error('no rate');
+      return { raw: x.rate, asof: x.date, via: 'frankfurter' };
+    }).catch(function () {
+      return fetchJSON('https://open.er-api.com/v6/latest/' + encodeURIComponent(cur)).then(function (o) {
+        var v = o && o.rates && o.rates[home];
+        if (!(v > 0)) throw new Error('no rate');
+        var asof = today();
+        try { if (o.time_last_update_utc) asof = new Date(o.time_last_update_utc).toISOString().slice(0, 10); } catch (e) {}
+        return { raw: v, asof: asof, via: 'er-api' };
+      });
+    });
+  }
+  function applyAuto(cur) {
+    return fetchRate(cur).then(function (f) {
+      var rate = f.raw * (1 + (+S.markup || 0) / 100), filled = 0;
+      S.rates[cur] = { rate: rate, raw: f.raw, updated: today(), asof: f.asof, src: 'auto', via: f.via, at: Date.now() };
+      if (S.used.indexOf(cur) < 0) S.used.push(cur);
+      S.expenses.forEach(function (e) { if (e.cur === cur && e.homeFixed == null && e.rate == null) { e.rate = rate; filled++; } });
+      save(); return filled;
+    });
+  }
+  /* only 지정 + force 이면 직접 입력값도 자동값으로 교체(버튼을 눌렀을 때만) */
+  function autoRefresh(force, only) {
+    var list = (only ? [only] : S.used).filter(function (c) { return c !== S.trip.home; });
+    var jobs = list.filter(function (c) {
+      var r = S.rates[c];
+      if (!r) return true;
+      if (r.src !== 'auto') return !!only && !!force;
+      return !!force || !r.at || Date.now() - r.at > RATE_TTL;
+    });
+    var ok = 0, fail = 0;
+    return jobs.reduce(function (p, c) {
+      return p.then(function () { return applyAuto(c).then(function () { ok++; }, function () { fail++; }); });
+    }, Promise.resolve()).then(function () {
+      if (ok) { refresh(); updateConv(); if (currentTab === 'set') renderSettings(); }
+      return { ok: ok, fail: fail, total: jobs.length };
+    });
+  }
+  function manualAuto(cur) {
+    toast('환율을 받아오는 중…');
+    autoRefresh(true, cur).then(function (r) {
+      toast(r.ok ? '최신 환율을 반영했습니다' : '환율을 받지 못했습니다. 인터넷 연결을 확인하거나 직접 입력하세요');
+    });
   }
 
   /* ===== 설정 ===== */
@@ -399,12 +465,15 @@
       + CURRENCIES.map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === S.trip.home ? ' selected' : '') + '>' + c[0] + ' · ' + esc(c[2]) + '</option>'; }).join('') + '</select>'
       + (S.expenses.length ? '<p class="hint">내역이 있어 기준 통화는 바꿀 수 없습니다.</p>' : '') + '</div>';
     var curs = S.used.filter(function (c) { return c !== S.trip.home; });
-    h += '<div class="card"><h2>환율 (직접 입력)</h2><p class="hint">환전 영수증·카드 앱에서 확인한 값을 넣으세요. 자동 조회는 하지 않습니다.</p>';
+    h += '<div class="card"><h2>환율</h2><p class="hint">인터넷이 되면 최신 참고 환율을 자동으로 받습니다(앱을 열 때, 6시간 이상 지났을 때). 오프라인에서는 마지막으로 받은 값을 씁니다. 공개 참고 환율이라 카드사·환전소 환율과 차이가 날 수 있으니, 아래 가산(%)을 쓰거나 지출마다 "카드 실제 청구액"을 넣어 맞추세요. 직접 입력한 환율은 자동으로 덮어쓰지 않습니다.</p>';
     if (!curs.length) h += '<p class="hint">입력 탭에서 통화를 고르면 여기에 나타납니다.</p>';
+    else h += '<button type="button" class="btn ghost block" id="autoAll" style="margin-top:.4rem">모든 환율 최신값 받기</button>';
+    h += '<label class="f" for="setMk">자동 환율 가산 (%) · 카드·환전 수수료 반영용</label><input id="setMk" type="text" inputmode="decimal" value="' + esc(String(+S.markup || 0)) + '" placeholder="0">';
     curs.forEach(function (c) {
       var ci = cinfo(c), r = S.rates[c], n = S.expenses.filter(function (e) { return e.cur === c; }).length;
-      h += '<label class="f" for="rate-' + esc(c) + '">' + ci.unit + ' ' + esc(c) + ' (' + esc(ci.name) + ') = ? ' + esc(S.trip.home) + (r ? ' · ' + esc(r.updated) : '') + '</label>'
+      h += '<label class="f" for="rate-' + esc(c) + '">' + ci.unit + ' ' + esc(c) + ' (' + esc(ci.name) + ') = ? ' + esc(S.trip.home) + (r ? ' · ' + esc(rateSrc(r)) : '') + '</label>'
         + '<div class="row"><input id="rate-' + esc(c) + '" data-rate="' + esc(c) + '" type="text" inputmode="decimal" value="' + (r ? esc(String(roundTo(r.rate * ci.unit, 4))) : '') + '" placeholder="미입력">'
+        + '<button type="button" class="btn ghost sm" data-auto="' + esc(c) + '">자동</button>'
         + (n ? '' : '<button type="button" class="btn danger sm" data-rm="' + esc(c) + '">삭제</button>') + '</div>';
     });
     h += '<label class="f" for="addCur">통화 추가</label><div class="row"><select id="addCur" class="grow">' + CURRENCIES.map(function (c) { return '<option value="' + c[0] + '">' + c[0] + ' · ' + esc(c[2]) + '</option>'; }).join('') + '</select><button type="button" class="btn sm" id="addCurBtn">추가</button></div>'
@@ -432,6 +501,13 @@
     $('tab-set').querySelectorAll('[data-rate]').forEach(function (i) {
       i.onchange = function () { if (i.value.trim() === '') { delete S.rates[i.dataset.rate]; save(); refresh(); return; } setRate(i.dataset.rate, i.value, false); };
     });
+    $('tab-set').querySelectorAll('[data-auto]').forEach(function (b) { b.onclick = function () { manualAuto(b.dataset.auto); }; });
+    var aa = $('autoAll'); if (aa) aa.onclick = function () { toast('환율을 받아오는 중…'); autoRefresh(true).then(function (r) { toast(r.ok ? '최신 환율을 반영했습니다' + (r.fail ? ' (' + r.fail + '개 실패)' : '') : (r.total ? '환율을 받지 못했습니다. 인터넷 연결을 확인하세요' : '자동으로 바꿀 환율이 없습니다. 통화 옆 "자동" 버튼을 쓰세요')); }); };
+    $('setMk').onchange = function () {
+      var m = C.evalExpr(this.value); if (!(m >= 0 && m <= 10)) { if (this.value.trim() === '') m = 0; else { toast('0~10 사이 숫자를 입력하세요'); this.value = String(+S.markup || 0); return; } }
+      S.markup = m; Object.keys(S.rates).forEach(function (c) { var r = S.rates[c]; if (r.src === 'auto' && r.raw) r.rate = r.raw * (1 + m / 100); });
+      save(); refresh(); updateConv(); renderSettings(); toast('가산 ' + m + '%를 적용했습니다 (앞으로의 지출부터)');
+    };
     $('tab-set').querySelectorAll('[data-rm]').forEach(function (b) { b.onclick = function () { var c = b.dataset.rm; S.used = S.used.filter(function (x) { return x !== c; }); delete S.rates[c]; save(); fillCurSelect(); renderSettings(); }; });
     $('addCurBtn').onclick = function () { var c = $('addCur').value; if (S.used.indexOf(c) < 0 && c !== S.trip.home) S.used.push(c); save(); fillCurSelect(); renderSettings(); };
     $('customBtn').onclick = function () {
@@ -576,6 +652,7 @@
       bindStatic(); fillCurSelect(); buildChips(); resetForm(); setMode('manual');
       renderHeader(); showTab('sum');
       handleShare();
+      autoRefresh(false);
     }).catch(function (e) {
       banner('fatal', '앱을 시작하지 못했습니다: ' + esc(e && e.message || e));
     });
