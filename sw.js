@@ -1,6 +1,6 @@
 /* 서비스워커: 앱 파일을 기기에 저장해 비행기 모드에서도 열리게 한다.
    배포할 때마다 VERSION을 올려야 새 버전이 설치된다. 사용자 기록(IndexedDB)은 건드리지 않는다. */
-const VERSION = 'v2.4.0';
+const VERSION = 'v2.4.1';
 const CACHE = 'travel-app-' + VERSION;
 const FILES = [
   './', './index.html', './manifest.webmanifest',
@@ -10,7 +10,10 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
+  /* cache:'reload' — 브라우저 HTTP 캐시(GitHub Pages는 10분)에 남은 옛 파일이 새 버전 캐시에 섞이지 않게 한다 */
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(FILES.map((f) =>
+    fetch(new Request(f, { cache: 'reload' })).then((r) => { if (!r.ok) throw new Error(f + ' ' + r.status); return c.put(f, r); })
+  ))));
 });
 
 self.addEventListener('activate', (e) => {
