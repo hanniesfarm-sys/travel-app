@@ -70,4 +70,11 @@ eq('ai norm branch dup',C.normalizeAiReceipt({store_name:'一蘭 難波店',bran
 eq('maps by name',C.mapsSearchUrl({local:'一蘭',addr:'大阪'},false),'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('一蘭 大阪'));
 eq('maps by phone',C.mapsSearchUrl({local:'一蘭',phone:'06-6211-0000'},true),'https://www.google.com/maps/search/?api=1&query=06-6211-0000');
 eq('maps empty',C.mapsSearchUrl({},false),'');
+// 날짜: OCR이 맨 앞 '2'를 빠뜨려도(026/11/30) 읽고, 전화번호·번호열은 날짜로 읽지 않는다
+eq('date normal',C.findDate('ご利用日 2026/11/30 22:56:09'),'2026-11-30');
+eq('date dropped 2',C.findDate('ご 利用 日 026/11/30 22:56:09_ 用'),'2026-11-30');
+eq('date kanji',C.findDate('2026年11月30日'),'2026-11-30');
+eq('date not phone',C.findDate('MERCHANT 06-6646-1111\nTERM 71111-620-37999'),null);
+eq('dropped-2 date line not amount',C.parseReceipt('ご 利用 日 026/11/30 22:56:09\n金額 ¥1,120',{decimals:0}).candidates.map(function(c){return c.value;}),[1120]);
+eq('dropped-2 date+time',(function(){var r=C.parseReceipt('ご 利用 日 026/11/30 22:56:09',{decimals:0});return [r.date,r.time];})(),['2026-11-30','22:56']);
 process.exit(fail?1:0);
