@@ -121,6 +121,7 @@
   function renderSide() {
     var two = !!wideMq.matches && currentTab !== 'set';
     $('cols').classList.toggle('two', two);
+    $('cols').classList.toggle('swap', currentTab === 'list');
     if (!two) { $('side').innerHTML = ''; return; }
     $('side').innerHTML = currentTab === 'sum' ? listHTML(true) : summaryHTML();
     bindListButtons($('side'));
@@ -174,9 +175,9 @@
     if (!S.expenses.length) return '<div class="card"><p class="hint">아직 기록이 없습니다. 입력 탭에서 추가하세요.</p></div>';
     var by = {};
     S.expenses.forEach(function (e) { var n = dayOf(e); var k = n == null ? 'x' : String(n); (by[k] = by[k] || []).push(e); });
-    var keys = Object.keys(by).sort(function (a, b) { return (b === 'x' ? -1 : +b) - (a === 'x' ? -1 : +a); });
+    var keys = Object.keys(by).sort(function (a, b) { return (a === 'x' ? 1e9 : +a) - (b === 'x' ? 1e9 : +b); });
     return keys.map(function (k) {
-      var items = by[k].slice().sort(function (a, b) { return (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')) || (b.ts || 0) - (a.ts || 0); });
+      var items = by[k].slice().sort(function (a, b) { return (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')) || (a.ts || 0) - (b.ts || 0); });
       var sum = 0; items.forEach(function (e) { var r = rateOf(e); if (r != null) sum += e.amount * r; });
       var dates = items.map(function (e) { return e.date; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
       var dl = dates.length ? dates[0].slice(5).replace('-', '/') + '(' + weekday(dates[0]) + ')' + (dates.length > 1 ? '~' : '') : '';
@@ -239,7 +240,7 @@
     $('exprHint').textContent = (isExpr && amt > 0) ? '= ' + num(amt, ci.dec) : '';
     $('fixedLabel').textContent = '실제 청구 금액 (' + home + ')';
     var ir = $('inlineRate'); ir.hidden = true;
-    if (cur === home) { $('conv').textContent = '기준 통화입니다'; return; }
+    if (cur === home) { $('conv').textContent = ''; return; }
     var r = S.rates[cur] ? S.rates[cur].rate : null;
     if (r == null) {
       $('conv').innerHTML = '<span class="warn">' + esc(cur) + ' 환율이 없습니다. 저장은 되지만 합계에는 환율 입력 후 반영됩니다.</span>';
