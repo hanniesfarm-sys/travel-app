@@ -20,6 +20,7 @@ button{font:inherit;cursor:pointer}
 @media (min-width:700px){
   .cols.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;align-items:start}
   .cols.two .side{display:block;position:sticky;top:1rem}
+  .cols.two.swap .side{order:-1} /* 내역 탭에서는 요약(side)을 왼쪽으로: 요약=왼쪽, 내역=오른쪽 고정 */
 }
 .tab{display:none}
 .tab.on{display:block}
@@ -30,7 +31,7 @@ button{font:inherit;cursor:pointer}
 .grow{flex:1}
 /* 통화는 윗줄, 날짜·시간은 아랫줄(화면 폭과 무관하게 고정) */
 .trio-wrap{container:trio/inline-size}
-.trio{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-areas:"cur cur" "date time";gap:.5rem;align-items:end}
+.trio{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"cur cur" "date time";gap:.5rem;align-items:end}
 .t-date{grid-area:date}.t-cur{grid-area:cur}.t-time{grid-area:time}
 .trio>*{min-width:0}
 .trio input,.trio select{padding-left:.5rem;padding-right:.4rem;font-size:.95rem;min-height:2.9rem;text-overflow:clip}
