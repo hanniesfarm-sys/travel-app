@@ -28,6 +28,16 @@ button{font:inherit;cursor:pointer}
 .row{display:flex;gap:.6rem;align-items:center}
 .row>*{min-width:0}
 .grow{flex:1}
+/* 통화·날짜·시간: 균일한 3칸, 좁은 화면(접은 폴드 등)에서는 날짜를 윗줄로 */
+.trio-wrap{container:trio/inline-size}
+.trio{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,1.15fr);gap:.5rem;align-items:end}
+.trio>*{min-width:0}
+.trio input,.trio select{padding-left:.5rem;padding-right:.4rem;font-size:.95rem;min-height:2.9rem;text-overflow:clip}
+.trio input[type=date],.trio input[type=time]{min-width:0;-webkit-appearance:none;appearance:none}
+@container trio (max-width:420px){
+  .trio{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"date date" "cur time"}
+  .t-date{grid-area:date}.t-cur{grid-area:cur}.t-time{grid-area:time}
+}
 label.f{display:block;font-size:.8rem;color:var(--sub);margin:.7rem 0 .25rem}
 input,select,textarea{width:100%;font:inherit;font-size:1rem;padding:.65rem .75rem;border:1px solid #bdd3c9;border-radius:.6rem;background:#fff;color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:3px solid #b9d9cb;border-color:var(--accent)}
