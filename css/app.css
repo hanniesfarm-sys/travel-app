@@ -34,10 +34,14 @@ button{font:inherit;cursor:pointer}
 .trio{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"cur cur" "date time";gap:.5rem;align-items:end}
 .t-date{grid-area:date}.t-cur{grid-area:cur}.t-time{grid-area:time}
 .trio>*{min-width:0}
-.trio input,.trio select{padding-left:.5rem;padding-right:.4rem;font-size:.95rem;min-height:2.9rem;text-overflow:clip}
+.trio input,.trio select{padding-left:.5rem;font-size:.95rem;min-height:2.9rem;text-overflow:clip}
+.trio input{padding-right:.4rem}
 .trio input[type=date],.trio input[type=time]{min-width:0;-webkit-appearance:none;appearance:none}
 label.f{display:block;font-size:.8rem;color:var(--sub);margin:.7rem 0 .25rem}
 input,select,textarea{width:100%;font:inherit;font-size:1rem;padding:.65rem .75rem;border:1px solid #bdd3c9;border-radius:.6rem;background:#fff;color:var(--ink)}
+/* 선택 칸 화살표: 브라우저 기본 화살표가 둥근 모서리에 잘려 보여서 직접 그리고, 오른쪽에 여백을 둔다 */
+select{-webkit-appearance:none;appearance:none;padding-right:2.4rem;
+  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1.5 1.5l5.5 5.5 5.5-5.5' fill='none' stroke='%23587' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 1rem center/14px 9px}
 input:focus,select:focus,textarea:focus{outline:3px solid #b9d9cb;border-color:var(--accent)}
 .amt{font-size:1.5rem;font-weight:700;letter-spacing:-.02em}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;min-height:2.75rem;padding:.5rem 1rem;border-radius:.6rem;border:1px solid var(--accent);background:var(--accent);color:#fff;font-weight:700;text-decoration:none}
