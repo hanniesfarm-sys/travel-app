@@ -39,11 +39,17 @@
       .replace(/(\d),[ \t]+(\d{3})(?!\d)/g, '$1,$2');
   }
 
+  /* 연도: 4자리 20xx, 또는 OCR이 맨 앞 '2'를 빠뜨린 3자리 0yy(예: 026 → 2026). 전화번호·번호열은 월/일 범위로 걸러진다 */
+  function normYear(s) {
+    if (/^20\d{2}$/.test(s)) return +s;
+    if (/^0[2-3]\d$/.test(s)) return 2000 + (+s.slice(1));
+    return null;
+  }
   function findDate(text) {
-    var m = normText(text).match(/(20\d{2})\s*[\/.\-年]\s*(\d{1,2})\s*[\/.\-月]\s*(\d{1,2})/);
-    if (m) {
-      var y = +m[1], mo = +m[2], d = +m[3];
-      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return y + '-' + pad2(mo) + '-' + pad2(d);
+    var re = /(?:^|[^\d])(20\d{2}|0[2-3]\d)\s*[\/.\-年]\s*(\d{1,2})\s*[\/.\-月]\s*(\d{1,2})(?!\d)/g, m, t = normText(text);
+    while ((m = re.exec(t))) {
+      var y = normYear(m[1]), mo = +m[2], d = +m[3];
+      if (y && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return y + '-' + pad2(mo) + '-' + pad2(d);
     }
     return null;
   }
@@ -63,7 +69,7 @@
     /* 금액이 아닌 번호·코드가 적힌 줄(카드 매출표의 단말/승인/전표번호 등) */
     var IDL = /(番\s*号|番\s*号|会\s*員|端\s*末|TERM|MERCHANT|ACCT|APP\s*CODE|TRAN\s*N|承\s*認|処\s*理|伝\s*票|有\s*効\s*期\s*限|区\s*分|\bARC\b|\bATC\b|\bAID\b|電\s*話|\bTEL\b)/i;
     var BAD = /(小\s*計|小\s*计|SUB\s*-?\s*TOTAL|預\s*り|預\s*かり|お?\s*釣|つり|CHANGE|TENDER|CASH|現\s*金|소\s*계|받은\s*금액|거스름|ポイント|POINT|消費税|内\s*税|税\s*額|\bTAX\b|\bVAT\b)/i;
-    var DATEL = /(20\d{2})\s*[\/.\-年]\s*\d{1,2}\s*[\/.\-月]/;
+    var DATEL = /(?:^|[^\d])(20\d{2}|0[2-3]\d)\s*[\/.\-年]\s*\d{1,2}\s*[\/.\-月]/;
     var NUM = /(¥|\$|€|£|₩|\\|Y(?=\s?\d))?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(円|원|yen|JPY|KRW)?/gi;
     function nums(line) {
       var out = [], m; NUM.lastIndex = 0;

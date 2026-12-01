@@ -274,7 +274,7 @@
       + (!p.url && gmName ? '<a class="btn ghost sm" data-gm href="' + esc(gmName) + '" target="_blank" rel="noopener noreferrer">구글맵에서 찾기</a>' : '')
       + (!p.url && gmTel ? '<a class="btn ghost sm" data-gm href="' + esc(gmTel) + '" target="_blank" rel="noopener noreferrer">전화번호로 찾기</a>' : '')
       + '</div>'
-      + (confirmed ? '' : '<p class="hint">구글맵에서 맞는 매장을 열고 <b>공유 → 이 앱</b>을 누르면 정확한 이름·주소·지도 링크로 바뀝니다. 입력 중인 금액은 그대로 남습니다.</p>');
+      + (confirmed ? '' : '<p class="hint">① 위 <b>구글맵에서 찾기</b>를 눌러 맞는 매장을 엽니다. ② 매장 화면에서 <b>공유</b> → 공유 목록의 <b>여행가계부</b>를 누르면 정확한 이름·주소·지도 링크로 바뀝니다. 입력 중인 금액·시간은 그대로 남습니다.<br>목록에 앱이 안 보이면 공유 화면에서 <b>복사</b>를 누른 뒤, 아래 장소 칸에 <b>붙여넣기</b> 하세요.</p>');
     $('placeClr').onclick = function () { form.place = null; $('placeQ').value = ''; renderPlaceBox(); };
     ['pKo', 'pLocal', 'pAddr', 'pPhone'].forEach(function (id) {
       $(id).oninput = function () { var k = { pKo: 'ko', pLocal: 'local', pAddr: 'addr', pPhone: 'phone' }[id]; form.place[k] = this.value.trim(); };
@@ -794,6 +794,17 @@
     $('date').onchange = updateDayHint; $('time').onchange = updateDayHint; $('dayOverride').oninput = updateDayHint;
     var t; $('placeQ').oninput = function () { var v = this.value; clearTimeout(t); t = setTimeout(function () { searchPlaces(v); }, 150); };
     $('placeQ').onfocus = function () { loadPlaces(); };
+    /* 구글맵 공유 내용(이름·주소·링크)을 복사해 붙여넣으면 공유 받기와 같게 장소를 바꾼다. 줄바꿈이 사라지기 전에 붙여넣기 이벤트에서 읽는다 */
+    $('placeQ').onpaste = function (e) {
+      var txt = ''; try { txt = (e.clipboardData || root.clipboardData).getData('text') || ''; } catch (x) {}
+      if (!/(maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\.)/i.test(txt)) return;
+      var ps = C.parseShare('', txt, ''); if (!ps.name && !ps.url) return;
+      e.preventDefault();
+      var prev = form.place || {};
+      form.place = { src: 'share', ko: ps.ko || '', local: ps.local || ps.name || '', addr: ps.address || '', phone: prev.phone || '', url: ps.url };
+      $('placeQ').value = ''; $('plist').classList.remove('on'); renderPlaceBox();
+      toast('구글맵 장소로 바꿨습니다. 이름·주소를 확인하세요');
+    };
     $('placeQ').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); setManualPlace(this.value); $('plist').classList.remove('on'); } };
     $('saveBtn').onclick = saveExpense;
     d.addEventListener('visibilitychange', function () { if (d.visibilityState === 'hidden' && hasDraftContent()) saveDraft(); });
