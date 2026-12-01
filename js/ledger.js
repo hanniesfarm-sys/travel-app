@@ -40,6 +40,10 @@
   function money(n, code) { var c = cinfo(code); return c.sym + num(n, c.dec); }
   function roundTo(n, dec) { var p = Math.pow(10, dec); return Math.round(n * p) / p; }
   function homeMoney(n) { var dec = cinfo(S.trip.home).dec; return money(roundTo(n, dec), S.trip.home); }
+  /* 참고 표시 통화(선택): 기준 통화 금액을 이 통화로도 환산해 보여준다. 환율은 S.rates[alt](= 1 alt 당 기준 통화)의 역수 */
+  function altCode() { return S.alt && S.alt !== S.trip.home && S.rates[S.alt] && S.rates[S.alt].rate > 0 ? S.alt : ''; }
+  function altMoney(n) { var a = altCode(); return a ? money(roundTo(n / S.rates[a].rate, cinfo(a).dec), a) : ''; }
+  function withAlt(n) { var a = altMoney(n); return homeMoney(n) + (a ? ' (≈ ' + a + ')' : ''); }
   function rateOf(e) {
     if (e.cur === S.trip.home) return 1;
     if (e.homeFixed != null && e.amount > 0) return e.homeFixed / e.amount;
@@ -136,7 +140,7 @@
     var t = 0, td = C.effectiveDate(today(), nowTime(), S.trip.cutoff_hour);
     S.expenses.forEach(function (e) { var r = rateOf(e); if (r != null && C.effectiveDate(e.date, e.time, S.trip.cutoff_hour) === td) t += e.amount * r; });
     var dn = C.dayNumber(td, tripStart());
-    $('topSub').textContent = (dn ? dayLabel(dn) + ' · ' : '') + '오늘 ' + homeMoney(t) + ' · ' + S.expenses.length + '건' + (ag.missing ? ' · 환율 미입력 ' + ag.missing + '건 제외' : '');
+    $('topSub').textContent = (altMoney(ag.total) ? '≈ ' + altMoney(ag.total) + ' · ' : '') + (dn ? dayLabel(dn) + ' · ' : '') + '오늘 ' + homeMoney(t) + ' · ' + S.expenses.length + '건' + (ag.missing ? ' · 환율 미입력 ' + ag.missing + '건 제외' : '');
   }
 
   /* ===== 요약 ===== */
@@ -155,8 +159,8 @@
       cat: function (e) { return e.cat; }, pay: function (e) { return e.pay; }
     });
     var days = Object.keys(ag.groups.day).filter(function (k) { return k !== 'x' && +k >= 1; }).length;
-    var h = '<div class="card"><div class="kv"><span>총 지출</span><b>' + homeMoney(ag.total) + '</b></div>'
-      + '<div class="kv"><span>여행 일수(지출 기준) / 하루 평균</span><b>' + days + '일 / ' + homeMoney(days ? ag.total / days : 0) + '</b></div>'
+    var h = '<div class="card"><div class="kv"><span>총 지출</span><b>' + withAlt(ag.total) + '</b></div>'
+      + '<div class="kv"><span>여행 일수(지출 기준) / 하루 평균</span><b>' + days + '일 / ' + withAlt(days ? ag.total / days : 0) + '</b></div>'
       + (S.trip.start ? '' : '<p class="hint">여행 시작일이 없어 첫 지출일을 1일차로 계산합니다. 설정에서 시작일을 넣으세요.</p>')
       + (ag.missing ? '<p class="hint warn">환율이 없는 ' + ag.missing + '건은 합계에서 빠져 있습니다.</p>' : '') + '</div>';
     h += '<div class="card"><h2>일차별</h2>' + barList(ag.groups.day, function (k) { return k === 'x' ? '일차 미정' : dayLabel(+k); }, function (a, b) { return (a === 'x' ? 999 : +a) - (b === 'x' ? 999 : +b); }) + '</div>';
@@ -181,7 +185,7 @@
       var sum = 0; items.forEach(function (e) { var r = rateOf(e); if (r != null) sum += e.amount * r; });
       var dates = items.map(function (e) { return e.date; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort();
       var dl = dates.length ? dates[0].slice(5).replace('-', '/') + '(' + weekday(dates[0]) + ')' + (dates.length > 1 ? '~' : '') : '';
-      return '<div class="card"><div class="dayhead"><span>' + (k === 'x' ? '일차 미정' : dayLabel(+k)) + ' <span class="hint">' + esc(dl) + '</span></span><span>' + homeMoney(sum) + '</span></div>'
+      return '<div class="card"><div class="dayhead"><span>' + (k === 'x' ? '일차 미정' : dayLabel(+k)) + ' <span class="hint">' + esc(dl) + '</span></span><span>' + withAlt(sum) + '</span></div>'
         + items.map(function (e) {
           var r = rateOf(e), h = r == null ? null : e.amount * r, p = e.place;
           var title = placeTitle(p) || e.memo || e.cat;
@@ -194,7 +198,7 @@
             + '<div class="s">' + sub.join('<br>') + '</div>'
             + (compact ? '' : '<div style="margin-top:.35rem"><button class="btn ghost sm" data-edit="' + esc(e.id) + '">수정</button> <button class="btn danger sm" data-del="' + esc(e.id) + '">삭제</button>'
               + (p && p.url ? ' <a class="btn ghost sm" href="' + esc(p.url) + '" target="_blank" rel="noopener noreferrer">지도</a>' : '') + '</div>')
-            + '</div><div class="r"><div><b>' + money(e.amount, e.cur) + '</b></div><div class="s ' + (h == null ? 'warn' : '') + '">' + (h == null ? '환율 필요' : (e.cur === S.trip.home ? '' : '≈ ' + homeMoney(h))) + '</div></div></div>';
+            + '</div><div class="r"><div><b>' + money(e.amount, e.cur) + '</b></div><div class="s ' + (h == null ? 'warn' : '') + '">' + (h == null ? '환율 필요' : (e.cur === S.trip.home ? (altMoney(h) ? '≈ ' + altMoney(h) : '') : '≈ ' + homeMoney(h) + (altMoney(h) ? ' · ' + altMoney(h) : ''))) + '</div></div></div>';
         }).join('') + '</div>';
     }).join('');
   }
@@ -240,7 +244,7 @@
     $('exprHint').textContent = (isExpr && amt > 0) ? '= ' + num(amt, ci.dec) : '';
     $('fixedLabel').textContent = '실제 청구 금액 (' + home + ')';
     var ir = $('inlineRate'); ir.hidden = true;
-    if (cur === home) { $('conv').textContent = ''; return; }
+    if (cur === home) { $('conv').innerHTML = amt > 0 && altMoney(amt) ? '<b>≈ ' + altMoney(amt) + '</b>' : ''; return; }
     var r = S.rates[cur] ? S.rates[cur].rate : null;
     if (r == null) {
       $('conv').innerHTML = '<span class="warn">' + esc(cur) + ' 환율이 없습니다. 저장은 되지만 합계에는 환율 입력 후 반영됩니다.</span>';
@@ -251,7 +255,7 @@
       $('inlineAutoBtn').onclick = function () { manualAuto(cur); };
       return;
     }
-    $('conv').innerHTML = (amt > 0 ? '<b>≈ ' + homeMoney(amt * r) + '</b> · ' : '') + ci.unit + ' ' + esc(cur) + ' = ' + num(r * ci.unit, 2) + ' ' + esc(home) + ' <span class="hint">(' + esc(rateSrc(S.rates[cur])) + ')</span>';
+    $('conv').innerHTML = (amt > 0 ? '<b>≈ ' + homeMoney(amt * r) + (altMoney(amt * r) ? ' (≈ ' + altMoney(amt * r) + ')' : '') + '</b> · ' : '') + ci.unit + ' ' + esc(cur) + ' = ' + num(r * ci.unit, 2) + ' ' + esc(home) + ' <span class="hint">(' + esc(rateSrc(S.rates[cur])) + ')</span>';
   }
 
   /* --- 장소 --- */
@@ -503,6 +507,9 @@
     if (!curs.length) h += '<p class="hint">입력 탭에서 통화를 고르면 여기에 나타납니다.</p>';
     else h += '<button type="button" class="btn ghost block" id="autoAll" style="margin-top:.4rem">모든 환율 최신값 받기</button>';
     h += '<label class="f" for="setMk">자동 환율 가산 (%) · 카드·환전 수수료 반영용</label><input id="setMk" type="text" inputmode="decimal" value="' + esc(String(+S.markup || 0)) + '" placeholder="0">';
+    h += '<label class="f" for="setAlt">참고 표시 통화 (선택) · 합계 옆에 이 통화로도 환산해 보여줍니다</label><select id="setAlt"><option value="">표시 안 함</option>'
+      + curs.map(function (c) { return '<option value="' + esc(c) + '"' + (c === S.alt ? ' selected' : '') + '>' + esc(c) + ' · ' + esc(cinfo(c).name) + '</option>'; }).join('') + '</select>'
+      + (S.alt && !altCode() ? '<p class="hint warn">' + esc(S.alt) + ' 환율이 없어 표시되지 않습니다. 아래에서 환율을 받거나 입력하세요.</p>' : '<p class="hint">참고용이며 저장된 지출 금액은 바뀌지 않습니다.</p>');
     curs.forEach(function (c) {
       var ci = cinfo(c), r = S.rates[c], n = S.expenses.filter(function (e) { return e.cur === c; }).length;
       h += '<label class="f" for="rate-' + esc(c) + '">' + ci.unit + ' ' + esc(c) + ' (' + esc(ci.name) + ') = ? ' + esc(S.trip.home) + (r ? ' · ' + esc(rateSrc(r)) : '') + '</label>'
@@ -553,6 +560,7 @@
     });
     $('tab-set').querySelectorAll('[data-auto]').forEach(function (b) { b.onclick = function () { manualAuto(b.dataset.auto); }; });
     var aa = $('autoAll'); if (aa) aa.onclick = function () { toast('환율을 받아오는 중…'); autoRefresh(true).then(function (r) { toast(r.ok ? '최신 환율을 반영했습니다' + (r.fail ? ' (' + r.fail + '개 실패)' : '') : (r.total ? '환율을 받지 못했습니다. 인터넷 연결을 확인하세요' : '자동으로 바꿀 환율이 없습니다. 통화 옆 "자동" 버튼을 쓰세요')); }); };
+    $('setAlt').onchange = function () { S.alt = this.value; save(); refresh(); updateConv(); renderSettings(); };
     $('setMk').onchange = function () {
       var m = C.evalExpr(this.value); if (!(m >= 0 && m <= 10)) { if (this.value.trim() === '') m = 0; else { toast('0~10 사이 숫자를 입력하세요'); this.value = String(+S.markup || 0); return; } }
       S.markup = m; Object.keys(S.rates).forEach(function (c) { var r = S.rates[c]; if (r.src === 'auto' && r.raw) r.rate = r.raw * (1 + m / 100); });
