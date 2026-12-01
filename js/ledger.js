@@ -727,7 +727,7 @@
     }).then(function (ai) {
       if (ai && (ai.total != null || ai.local)) {
         applyAiResult(ai, cur);
-        setStatus('AI 인식 완료. 금액·가게를 확인하세요.' + (form.place && form.place.src === 'receipt' ? ' 구글맵에서 매장을 찾아 공유하면 정확한 정보로 바뀝니다.' : '') + (ai.total == null ? ' 합계는 찾지 못해 비워 두었습니다.' : ''));
+        setStatus('AI 인식 완료. 금액·가게를 확인하세요.' + (form.place && form.place.src === 'receipt' ? ' 구글맵에서 매장을 찾아 공유하면 정확한 정보로 바뀝니다.' : '') + (ai.date ? '' : ' 날짜는 읽지 못해 오늘 날짜로 두었으니 확인하세요.') + (ai.total == null ? ' 합계는 찾지 못해 비워 두었습니다.' : ''));
         throw { done: true };
       }
       setStatus(aiNote + '인식 엔진 불러오는 중… (처음엔 인터넷 필요)'); return loadTesseract();
@@ -750,7 +750,8 @@
         } else if (phone && form.place && !form.place.phone && form.place.src !== 'guide' && form.place.src !== 'share') { form.place.phone = phone; renderPlaceBox(); }
         $('cands').innerHTML = p.candidates.map(function (c, i) { return '<button type="button" class="chip' + (i === 0 && p.confident ? ' on' : '') + '" data-v="' + c.value + '">' + num(c.value, dec) + '</button>'; }).join('');
         $('cands').querySelectorAll('[data-v]').forEach(function (b) { b.onclick = function () { $('amt').value = b.dataset.v; $('cands').querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); }); b.classList.add('on'); updateConv(); }; });
-        setStatus(p.confident ? '인식 완료. 합계가 맞는지 꼭 확인하세요. 틀리면 후보를 누르거나 직접 고치세요.' : (p.best != null ? '합계를 확실히 찾지 못해 금액은 비워 두었습니다. 아래 후보를 누르거나 직접 입력하세요.' : '금액을 찾지 못했습니다. 원문을 보고 직접 입력하세요.'));
+        var dateNote = p.date ? '' : ' 날짜는 읽지 못해 오늘 날짜로 두었으니 확인하세요.';
+        setStatus(p.confident ? '인식 완료. 합계가 맞는지 꼭 확인하세요. 틀리면 후보를 누르거나 직접 고치세요.' : (p.best != null ? '합계를 확실히 찾지 못해 금액은 비워 두었습니다. 아래 후보를 누르거나 직접 입력하세요.' : '금액을 찾지 못했습니다. 원문을 보고 직접 입력하세요.') + dateNote);
         updateConv(); updateDayHint();
       })
       .catch(function (e) { if (e && e.done) return; setStatus(aiNote + (e && e.message === 'engine' ? '인식 엔진을 불러오지 못했습니다(인터넷 필요). 사진을 보며 직접 입력하세요.' : '인식에 실패했습니다. 사진을 보며 직접 입력하세요.')); })

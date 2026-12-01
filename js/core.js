@@ -40,10 +40,16 @@
   }
 
   function findDate(text) {
-    var m = normText(text).match(/(20\d{2})\s*[\/.\-年]\s*(\d{1,2})\s*[\/.\-月]\s*(\d{1,2})/);
-    if (m) {
-      var y = +m[1], mo = +m[2], d = +m[3];
-      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return y + '-' + pad2(mo) + '-' + pad2(d);
+    var t = normText(text), m, y, mo, d;
+    function ok(y, mo, d) { return y >= 2015 && y <= 2099 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31; }
+    m = t.match(/(20\d{2})\s*[\/.\-年]\s*(\d{1,2})\s*[\/.\-月]\s*(\d{1,2})/);
+    if (m && ok(+m[1], +m[2], +m[3])) return m[1] + '-' + pad2(+m[2]) + '-' + pad2(+m[3]);
+    /* OCR이 年·月·日을 'A'·공백 등으로 잘못 읽은 경우(예: "2026 11A30A 15:26"): 같은 줄 안에서 연·월·일 사이 1~3자 비숫자 허용.
+       단, 같은 줄에 시각(HH:MM)이 함께 있을 때만 인정해 전화·등록번호 오인을 막는다 */
+    var lines = t.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      m = lines[i].match(/(?:^|\D)(20\d{2})[^\d\n]{1,3}(\d{1,2})[^\d\n]{1,3}(\d{1,2})(?!\d)/);
+      if (m && /\d{1,2}\s*[:時]\s*\d{2}/.test(lines[i].slice(m.index + m[0].length)) && ok(+m[1], +m[2], +m[3])) return m[1] + '-' + pad2(+m[2]) + '-' + pad2(+m[3]);
     }
     return null;
   }
