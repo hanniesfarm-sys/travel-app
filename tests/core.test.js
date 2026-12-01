@@ -76,4 +76,6 @@ eq('ocr broken date2',C.findDate('ご利用日 DATE2026 11 30 15:26:36'),'2026-1
 eq('no false date from reg no',C.findDate('登録番号 T1120001114075\nTEL:06-6314-0050'),null);
 eq('no false date no time',C.findDate('2026 11A30A'),null);
 eq('strict still ok',C.findDate('2026/11/30 15:26:36'),'2026-11-30');
+const fs=require('fs');const swv=(fs.readFileSync(__dirname+'/../sw.js','utf8').match(/VERSION = '([^']+)'/)||[])[1];const shv=(fs.readFileSync(__dirname+'/../js/shell.js','utf8').match(/APP_VERSION = '([^']+)'/)||[])[1];
+eq('sw/shell version match',swv&&swv===shv,true);
 process.exit(fail?1:0);

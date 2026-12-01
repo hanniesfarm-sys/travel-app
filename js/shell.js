@@ -43,8 +43,21 @@
   };
 
   /* 서비스워커: 오프라인 실행 + 새 버전 알림. 데이터(IndexedDB)는 업데이트와 무관하게 유지 */
+  var APP_VERSION = 'v2.4.1'; /* sw.js의 VERSION과 항상 같게 올린다(tests/core.test.js가 확인) */
+  var SWREG = null;
+  function checkUpdate() {
+    if (!SWREG) return Promise.resolve('unsupported');
+    return SWREG.update().then(function () {
+      if (SWREG.waiting) { SWREG.waiting.postMessage({ type: 'skip' }); return 'applying'; }
+      if (SWREG.installing) return 'installing';
+      return 'latest';
+    }, function () { return 'offline'; });
+  }
   if ('serviceWorker' in root.navigator && root.location.protocol === 'https:') {
     root.navigator.serviceWorker.register('sw.js').then(function (reg) {
+      SWREG = reg;
+      /* 앱으로 돌아올 때마다 새 버전이 있는지 확인(최근 앱에 떠 있던 앱은 다시 열어도 확인이 안 될 수 있다) */
+      root.document.addEventListener('visibilitychange', function () { if (root.document.visibilityState === 'visible') reg.update().catch(function () {}); });
       function offer(w) {
         var el = banner('update', '새 버전이 있습니다. <button type="button" class="btn sm" id="updBtn">업데이트</button> <span class="hint">기록은 그대로 남습니다.</span>', 'ok');
         el.querySelector('#updBtn').onclick = function () { w.postMessage({ type: 'skip' }); };
@@ -59,5 +72,5 @@
     root.navigator.serviceWorker.addEventListener('controllerchange', function () { if (!reloaded) { reloaded = true; root.location.reload(); } });
   }
 
-  root.Shell = { modules: MODULES, toast: toast, modal: modal, banner: banner, esc: esc, $: $ };
+  root.Shell = { version: APP_VERSION, checkUpdate: checkUpdate, modules: MODULES, toast: toast, modal: modal, banner: banner, esc: esc, $: $ };
 })(this);

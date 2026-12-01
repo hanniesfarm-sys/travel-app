@@ -531,6 +531,7 @@
       + '<label class="f" for="impFile">백업 불러오기</label><input id="impFile" type="file" accept="application/json,.json">'
       + '<textarea id="impBox" rows="2" placeholder="또는 복사해 둔 JSON 붙여넣기" style="margin-top:.4rem"></textarea>'
       + '<button class="btn ghost block" type="button" id="impBtn" style="margin-top:.5rem">붙여넣은 백업 불러오기 (현재 데이터 대체)</button></div>';
+    h += '<div class="card"><h2>앱 정보</h2><div class="kv"><span>앱 버전</span><b>' + esc((Sh && Sh.version) || '?') + '</b></div><p class="hint">새 버전은 앱을 열 때와 다시 돌아올 때 자동으로 확인합니다. 바로 확인하려면 아래 버튼을 누르세요. 기록은 그대로 남습니다.</p><button type="button" class="btn ghost block" id="chkUpd">업데이트 확인</button></div>';
     h += '<div class="card"><h2>새 여행 시작</h2><p class="hint">모든 내역과 환율을 지우고 여행 설정 파일(trip.json) 값으로 되돌립니다. 먼저 백업하세요.</p><button class="btn danger block" type="button" id="resetBtn">모든 데이터 지우기</button></div>';
     $('tab-set').innerHTML = h;
 
@@ -560,6 +561,12 @@
     });
     $('tab-set').querySelectorAll('[data-auto]').forEach(function (b) { b.onclick = function () { manualAuto(b.dataset.auto); }; });
     var aa = $('autoAll'); if (aa) aa.onclick = function () { toast('환율을 받아오는 중…'); autoRefresh(true).then(function (r) { toast(r.ok ? '최신 환율을 반영했습니다' + (r.fail ? ' (' + r.fail + '개 실패)' : '') : (r.total ? '환율을 받지 못했습니다. 인터넷 연결을 확인하세요' : '자동으로 바꿀 환율이 없습니다. 통화 옆 "자동" 버튼을 쓰세요')); }); };
+    $('chkUpd').onclick = function () {
+      toast('확인 중…');
+      Sh.checkUpdate().then(function (r) {
+        toast({ applying: '새 버전을 적용합니다. 잠시 후 화면이 새로고침됩니다', installing: '새 버전을 받는 중입니다. 잠시 뒤 다시 눌러 주세요', latest: '이미 최신 버전입니다 (' + Sh.version + ')', offline: '확인하지 못했습니다. 인터넷 연결을 확인하세요', unsupported: '이 환경에서는 자동 업데이트를 쓸 수 없습니다' }[r] || r);
+      });
+    };
     $('setAlt').onchange = function () { S.alt = this.value; save(); refresh(); updateConv(); renderSettings(); };
     $('setMk').onchange = function () {
       var m = C.evalExpr(this.value); if (!(m >= 0 && m <= 10)) { if (this.value.trim() === '') m = 0; else { toast('0~10 사이 숫자를 입력하세요'); this.value = String(+S.markup || 0); return; } }
