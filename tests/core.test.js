@@ -70,4 +70,10 @@ eq('ai norm branch dup',C.normalizeAiReceipt({store_name:'一蘭 難波店',bran
 eq('maps by name',C.mapsSearchUrl({local:'一蘭',addr:'大阪'},false),'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent('一蘭 大阪'));
 eq('maps by phone',C.mapsSearchUrl({local:'一蘭',phone:'06-6211-0000'},true),'https://www.google.com/maps/search/?api=1&query=06-6211-0000');
 eq('maps empty',C.mapsSearchUrl({},false),'');
+/* v2.2.3: 실제 영수증 OCR 출력(年·月·日이 A/공백으로 깨짐) */
+eq('ocr broken date',C.findDate('T1120001114075\n© 2026 11A30A 15:26   POS:001'),'2026-11-30');
+eq('ocr broken date2',C.findDate('ご利用日 DATE2026 11 30 15:26:36'),'2026-11-30');
+eq('no false date from reg no',C.findDate('登録番号 T1120001114075\nTEL:06-6314-0050'),null);
+eq('no false date no time',C.findDate('2026 11A30A'),null);
+eq('strict still ok',C.findDate('2026/11/30 15:26:36'),'2026-11-30');
 process.exit(fail?1:0);
