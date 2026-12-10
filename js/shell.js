@@ -43,7 +43,7 @@
   };
 
   /* 서비스워커: 오프라인 실행 + 새 버전 알림. 데이터(IndexedDB)는 업데이트와 무관하게 유지 */
-  var APP_VERSION = 'v2.4.2'; /* sw.js의 VERSION과 항상 같게 올린다(tests/core.test.js가 확인) */
+  var APP_VERSION = 'v2.4.3'; /* sw.js의 VERSION과 항상 같게 올린다(tests/core.test.js가 확인) */
   var SWREG = null;
   function checkUpdate() {
     if (!SWREG) return Promise.resolve('unsupported');
