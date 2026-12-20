@@ -105,10 +105,9 @@
   function loadPlaces() {
     if (PLACES) return Promise.resolve(PLACES);
     if (placesLoading) return placesLoading;
-    if (!S.trip.places_file) { PLACES = []; return Promise.resolve(PLACES); }
-    placesLoading = fetch(S.trip.places_file).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(function (a) { PLACES = Array.isArray(a) ? a : []; return PLACES; })
-      .catch(function () { PLACES = []; return PLACES; });
+    placesLoading = (Sh.loadPlaces ? Sh.loadPlaces(S.trip.places_file) : Promise.resolve([])).then(function (a) {
+      PLACES = Array.isArray(a) ? a : []; return PLACES;
+    });
     return placesLoading;
   }
 
@@ -117,7 +116,7 @@
   function showTab(name) {
     currentTab = name;
     ['sum', 'add', 'list', 'set'].forEach(function (t) { $('tab-' + t).classList.toggle('on', t === name); });
-    d.querySelectorAll('.nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === name); });
+    d.querySelectorAll('#nav-ledger button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === name); });
     if (name === 'sum') renderSummary(); if (name === 'list') renderList(); if (name === 'set') renderSettings();
     renderSide();
     root.scrollTo && root.scrollTo(0, 0);
@@ -134,13 +133,14 @@
 
   /* ===== 헤더 ===== */
   function renderHeader() {
+    if (!S) return;
     var ag = C.aggregate(S.expenses, rateOf, {});
-    $('tripTitle').textContent = S.trip.name;
-    $('topTotal').textContent = homeMoney(ag.total);
     var t = 0, td = C.effectiveDate(today(), nowTime(), S.trip.cutoff_hour);
     S.expenses.forEach(function (e) { var r = rateOf(e); if (r != null && C.effectiveDate(e.date, e.time, S.trip.cutoff_hour) === td) t += e.amount * r; });
     var dn = C.dayNumber(td, tripStart());
-    $('topSub').textContent = (altMoney(ag.total) ? '≈ ' + altMoney(ag.total) + ' · ' : '') + (dn ? dayLabel(dn) + ' · ' : '') + '오늘 ' + homeMoney(t) + ' · ' + S.expenses.length + '건' + (ag.missing ? ' · 환율 미입력 ' + ag.missing + '건 제외' : '');
+    var sub = (altMoney(ag.total) ? '≈ ' + altMoney(ag.total) + ' · ' : '') + (dn ? dayLabel(dn) + ' · ' : '') + '오늘 ' + homeMoney(t) + ' · ' + S.expenses.length + '건' + (ag.missing ? ' · 환율 미입력 ' + ag.missing + '건 제외' : '');
+    if (Sh.setHeader) Sh.setHeader('ledger', S.trip.name, homeMoney(ag.total), sub);
+    else { $('tripTitle').textContent = S.trip.name; $('topTotal').textContent = homeMoney(ag.total); $('topSub').textContent = sub; }
   }
 
   /* ===== 요약 ===== */
@@ -787,6 +787,7 @@
     var p = C.parseShare(title, text, url);
     if (!p.name && !p.url) { toast('공유받은 내용에서 장소를 찾지 못했습니다'); return Promise.resolve(); }
     return loadDraft().then(function (dr) {
+      if (Sh.switchModule) Sh.switchModule('ledger');
       resetForm(); showTab('add');
       var fresh = dr && dr.at && Date.now() - dr.at < DRAFT_TTL;
       if (fresh) restoreDraft(dr);
@@ -800,7 +801,7 @@
 
   /* ===== 시작 ===== */
   function bindStatic() {
-    d.querySelectorAll('.nav button').forEach(function (b) { b.onclick = function () { showTab(b.dataset.tab); }; });
+    d.querySelectorAll('#nav-ledger button').forEach(function (b) { b.onclick = function () { showTab(b.dataset.tab); }; });
     d.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { setMode(b.dataset.mode); }; });
     d.querySelectorAll('.ops [data-op]').forEach(function (b) {
       b.onclick = function () {
@@ -851,6 +852,27 @@
     });
   }
 
-  root.Ledger = { start: start, _state: function () { return S; } };
+  function prefillPlace(ref) {
+    if (!ref) return;
+    resetForm();
+    showTab('add');
+    setMode('manual');
+    form.place = {
+      src: 'guide', gid: ref.gid || '', ko: ref.ko || '',
+      local: ref.local || '', addr: ref.addr || '', phone: ref.phone || '', url: ref.url || ''
+    };
+    renderPlaceBox();
+    if (ref.type) guessCat(ref.type);
+    toast('장소 정보를 지출 입력에 채웠습니다');
+  }
+
+  if (Sh.registerModule) {
+    Sh.registerModule('ledger', {
+      onShow: function () { renderHeader(); renderSide(); },
+      renderHeader: renderHeader
+    });
+  }
+
+  root.Ledger = { start: start, _state: function () { return S; }, prefillPlace: prefillPlace, showTab: showTab };
   start();
 })(this);

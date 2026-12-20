@@ -109,6 +109,17 @@ async def main():
             MODE['m']='429'; await pg.click('#placeClr'); await pg.fill('#amt','')
             await pg.set_input_files('#fileGal',receipt_img); await pg.wait_for_timeout(2500)
             stt=await pg.text_content('#ocrStatus'); ok('429 message + fallback', '429' in stt and '기기 안' in stt)
+            # v2.5.0: module switch -> places guide -> filter -> detail -> ledger prefill
+            await pg.click('#mainNav [data-mod=places]'); await pg.wait_for_timeout(600)
+            ok('places loaded', await pg.locator('#pMain .pcard').count() > 0)
+            await pg.click('#pIntents [data-int=eat]'); await pg.wait_for_timeout(200)
+            await pg.click('#pTogVer'); await pg.wait_for_timeout(200)
+            await pg.locator('#pMain .pcard').first.click(); await pg.wait_for_timeout(200)
+            ok('verified place has dir link', await pg.locator('#pMain a:has-text("좌표 길찾기")').count() == 1)
+            await pg.click('#pToLedger'); await pg.wait_for_timeout(300)
+            ok('prefill returns to ledger add', await pg.locator('#mod-ledger.on').count() == 1 and await pg.locator('#tab-add.on').count() == 1)
+            pbox = await pg.text_content('#placeBox')
+            ok('prefill place box filled', len(pbox.strip()) > 0 and '가이드' in pbox)
             await pg.screenshot(path=os.path.join(shot_dir, 'ai_settings.png'))
             print('errors',errs); await b.close(); return fails or len(errs)
     finally:
