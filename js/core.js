@@ -249,11 +249,124 @@
     return q ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q) : '';
   }
 
+  /* v2.5.0: 장소 검색·정렬·거리·가계부 연결 순수 함수 */
+  function normalizeQuery(s) {
+    return String(s == null ? '' : s)
+      .replace(/\u3000/g, ' ')
+      .replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function gradeRank(g) {
+    var m = { 'A+': 5, 'A': 4, 'B+': 3, 'B': 2, 'C': 1, 'U': 0 };
+    return Object.prototype.hasOwnProperty.call(m, g) ? m[g] : -1;
+  }
+
+  function filterPlaces(places, opts) {
+    opts = opts || {};
+    var incRes = !!opts.includeReserve;
+    var incBrf = opts.includeBrief !== false;
+    var verOnly = !!opts.verifiedOnly;
+    var reg = opts.region || '';
+    var typ = opts.type || '';
+    var grd = opts.grade || '';
+    var q = normalizeQuery(opts.q || '');
+    var toks = q ? q.split(' ') : [];
+
+    return (places || []).filter(function (p) {
+      if (!p) return false;
+      if (p.status === 'reserve' && !incRes) return false;
+      if (p.status === 'brief' && !incBrf) return false;
+      if (verOnly && p.coordQuality !== 'verified') return false;
+      if (reg && p.region !== reg) return false;
+      if (typ) {
+        if (Array.isArray(typ)) { if (typ.indexOf(p.type) < 0) return false; }
+        else if (p.type !== typ) return false;
+      }
+      if (grd) {
+        if (grd === 'A_UP') { if (p.grade !== 'A+' && p.grade !== 'A') return false; }
+        else if (grd === 'B_GROUP') { if (p.grade !== 'B+' && p.grade !== 'B') return false; }
+        else if (grd === 'C_GROUP') { if (p.grade !== 'C' && p.grade !== 'U') return false; }
+        else if (p.grade !== grd) return false;
+      }
+      if (toks.length) {
+        var hay = normalizeQuery([p.id, p.name, p.ko, p.local, p.region, p.type, p.subtype, p.feat, p.addr, p.menu, p.tip].join(' '));
+        for (var i = 0; i < toks.length; i++) {
+          if (hay.indexOf(toks[i]) < 0) return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    var nums = [lat1, lon1, lat2, lon2];
+    for (var i = 0; i < 4; i++) {
+      if (typeof nums[i] !== 'number' || !isFinite(nums[i])) return null;
+    }
+    if (lat1 < -90 || lat1 > 90 || lat2 < -90 || lat2 > 90 || lon1 < -180 || lon1 > 180 || lon2 < -180 || lon2 > 180) return null;
+    var rad = Math.PI / 180;
+    var dLat = (lat2 - lat1) * rad;
+    var dLon = (lon2 - lon1) * rad;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    var d = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return Math.round(d * 100) / 100;
+  }
+
+  function sortPlaces(places, sortBy, originCoord) {
+    var arr = (places || []).slice();
+    var stRank = { active: 0, brief: 1, reserve: 2 };
+    function st(p) { return Object.prototype.hasOwnProperty.call(stRank, p.status) ? stRank[p.status] : 9; }
+    function nm(p) { return p.ko || p.local || p.name || ''; }
+    function cq(p) { return p.coordQuality === 'verified' ? 0 : p.coordQuality === 'approx' ? 1 : 2; }
+    var hasOrigin = Array.isArray(originCoord) && originCoord.length === 2 && typeof originCoord[0] === 'number' && typeof originCoord[1] === 'number' && isFinite(originCoord[0]) && isFinite(originCoord[1]);
+    var mode = (sortBy === 'dist' && !hasOrigin) ? 'default' : (sortBy || 'default');
+
+    arr.sort(function (a, b) {
+      if (mode === 'name') return nm(a).localeCompare(nm(b));
+      if (mode === 'grade') return (gradeRank(b.grade) - gradeRank(a.grade)) || (st(a) - st(b)) || nm(a).localeCompare(nm(b));
+      if (mode === 'dist') {
+        var cqa = cq(a), cqb = cq(b);
+        if (cqa !== cqb) return cqa - cqb;
+        if (cqa < 2 && Array.isArray(a.coord) && Array.isArray(b.coord)) {
+          var da = haversineKm(originCoord[0], originCoord[1], a.coord[0], a.coord[1]);
+          var db = haversineKm(originCoord[0], originCoord[1], b.coord[0], b.coord[1]);
+          if (da != null && db != null && da !== db) return da - db;
+        }
+        return (gradeRank(b.grade) - gradeRank(a.grade)) || nm(a).localeCompare(nm(b));
+      }
+      return (st(a) - st(b)) || (gradeRank(b.grade) - gradeRank(a.grade)) || nm(a).localeCompare(nm(b));
+    });
+    return arr;
+  }
+
+  function placeMapUrl(place) {
+    if (!place || place.coordQuality !== 'verified' || !Array.isArray(place.coord) || place.coord.length !== 2) return '';
+    var lat = place.coord[0], lon = place.coord[1];
+    if (typeof lat !== 'number' || typeof lon !== 'number' || !isFinite(lat) || !isFinite(lon)) return '';
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lon;
+  }
+
+  function placeToLedgerRef(place) {
+    place = place || {};
+    return {
+      src: 'guide',
+      gid: place.id || '',
+      ko: place.ko || '',
+      local: place.local || '',
+      addr: place.addr || '',
+      url: place.gmap || ''
+    };
+  }
+
   var Core = {
     findPhone: findPhone, normalizeAiReceipt: normalizeAiReceipt, mapsSearchUrl: mapsSearchUrl,
     pad2: pad2, evalExpr: evalExpr, normText: normText, findDate: findDate, findTime: findTime,
     parseReceipt: parseReceipt, otsuThreshold: otsuThreshold, paperBox: paperBox, splitPlaceName: splitPlaceName, parseShare: parseShare,
-    effectiveDate: effectiveDate, dayNumber: dayNumber, aggregate: aggregate, toCSV: toCSV
+    effectiveDate: effectiveDate, dayNumber: dayNumber, aggregate: aggregate, toCSV: toCSV,
+    normalizeQuery: normalizeQuery, gradeRank: gradeRank, filterPlaces: filterPlaces,
+    haversineKm: haversineKm, sortPlaces: sortPlaces, placeMapUrl: placeMapUrl, placeToLedgerRef: placeToLedgerRef
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core;
   else root.Core = Core;

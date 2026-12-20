@@ -78,4 +78,37 @@ eq('no false date no time',C.findDate('2026 11A30A'),null);
 eq('strict still ok',C.findDate('2026/11/30 15:26:36'),'2026-11-30');
 const fs=require('fs');const swv=(fs.readFileSync(__dirname+'/../sw.js','utf8').match(/VERSION = '([^']+)'/)||[])[1];const shv=(fs.readFileSync(__dirname+'/../js/shell.js','utf8').match(/APP_VERSION = '([^']+)'/)||[])[1];
 eq('sw/shell version match',swv&&swv===shv,true);
+
+// v2.5.0: 장소 검색 순수 함수 18건 (가공 데이터)
+eq('normQuery fullwidth+case',C.normalizeQuery('　ＡＢＣ　우동  '),'abc 우동');
+eq('normQuery ja+ko',C.normalizeQuery('サンプル　카페  '),'サンプル 카페');
+eq('gradeRank order',C.gradeRank('A+')>C.gradeRank('A')&&C.gradeRank('A')>C.gradeRank('B+')&&C.gradeRank('B+')>C.gradeRank('B'),true);
+eq('gradeRank low+invalid',C.gradeRank('C')>C.gradeRank('U')&&C.gradeRank('U')>C.gradeRank('X'),true);
+
+const mockPlaces=[
+  {id:'T01',name:'샘플 우동',ko:'샘플 우동',local:'サンプルうどん',grade:'A+',region:'난바',type:'음식점',subtype:'우동',feat:'자가제면',addr:'大阪市',menu:'붓카케',tip:'점심 추천',status:'active',coordQuality:'verified',coord:[34.6648,135.5032],gmap:'https://maps.google.com/?q=T01'},
+  {id:'T02',name:'샘플 카페',ko:'샘플 카페',local:'サンプルカフェ',grade:'A',region:'교토',type:'카페',feat:'말차',addr:'京都市',status:'active',coordQuality:'approx',coord:[35.0031,135.7752],gmap:'https://maps.google.com/?q=T02'},
+  {id:'T03',name:'샘플 예비',ko:'샘플 예비',local:'予備店',grade:'B+',region:'난바',type:'음식점',feat:'예비',addr:'',status:'reserve',coordQuality:'none',gmap:'https://maps.google.com/?q=T03'},
+  {id:'L0-T1',name:'샘플 간략',ko:'',local:'簡易店',grade:'B',region:'우메다',type:'주점',feat:'간략',addr:'',status:'brief',coordQuality:'none',gmap:'https://maps.google.com/?q=L0T1'}
+];
+eq('filter default excludes reserve',C.filterPlaces(mockPlaces).map(x=>x.id),['T01','T02','L0-T1']);
+eq('filter includeReserve',C.filterPlaces(mockPlaces,{includeReserve:true}).map(x=>x.id),['T01','T02','T03','L0-T1']);
+eq('filter excludeBrief',C.filterPlaces(mockPlaces,{includeBrief:false}).map(x=>x.id),['T01','T02']);
+eq('filter multi-token AND',C.filterPlaces(mockPlaces,{q:'난바 우동'}).map(x=>x.id),['T01']);
+eq('filter region+type+grade+verified',C.filterPlaces(mockPlaces,{region:'난바',type:'음식점',grade:'A+',verifiedOnly:true}).map(x=>x.id),['T01']);
+
+eq('sort default',C.sortPlaces(mockPlaces,'default').map(x=>x.id),['T01','T02','L0-T1','T03']);
+eq('sort grade',C.sortPlaces(mockPlaces,'grade').map(x=>x.id),['T01','T02','T03','L0-T1']);
+eq('sort name',C.sortPlaces([mockPlaces[1],mockPlaces[0]],'name').map(x=>x.id),['T01','T02']);
+eq('sort dist verified before approx/none',C.sortPlaces([mockPlaces[3],mockPlaces[1],mockPlaces[0]],'dist',[35.0,135.77]).map(x=>x.id),['T01','T02','L0-T1']);
+
+const distKm=C.haversineKm(34.6648,135.5032,35.0031,135.7752);
+eq('haversine namba-gion range',distKm>=42&&distKm<=48,true);
+eq('haversine invalid null',C.haversineKm('34.6',135.5,35.0,135.7),null);
+
+eq('placeMapUrl verified',C.placeMapUrl(mockPlaces[0]),'https://www.google.com/maps/dir/?api=1&destination=34.6648,135.5032');
+eq('placeMapUrl approx blocked',C.placeMapUrl(mockPlaces[1]),'');
+eq('placeMapUrl none blocked',C.placeMapUrl(mockPlaces[2]),'');
+eq('placeToLedgerRef mapping',C.placeToLedgerRef(mockPlaces[0]),{src:'guide',gid:'T01',ko:'샘플 우동',local:'サンプルうどん',addr:'大阪市',url:'https://maps.google.com/?q=T01'});
+
 process.exit(fail?1:0);

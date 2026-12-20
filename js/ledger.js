@@ -105,10 +105,9 @@
   function loadPlaces() {
     if (PLACES) return Promise.resolve(PLACES);
     if (placesLoading) return placesLoading;
-    if (!S.trip.places_file) { PLACES = []; return Promise.resolve(PLACES); }
-    placesLoading = fetch(S.trip.places_file).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(function (a) { PLACES = Array.isArray(a) ? a : []; return PLACES; })
-      .catch(function () { PLACES = []; return PLACES; });
+    placesLoading = (Sh.loadPlaces ? Sh.loadPlaces(S.trip.places_file) : Promise.resolve([])).then(function (a) {
+      PLACES = Array.isArray(a) ? a : []; return PLACES;
+    });
     return placesLoading;
   }
 
@@ -117,7 +116,7 @@
   function showTab(name) {
     currentTab = name;
     ['sum', 'add', 'list', 'set'].forEach(function (t) { $('tab-' + t).classList.toggle('on', t === name); });
-    d.querySelectorAll('.nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === name); });
+    d.querySelectorAll('#nav-ledger button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === name); });
     if (name === 'sum') renderSummary(); if (name === 'list') renderList(); if (name === 'set') renderSettings();
     renderSide();
     root.scrollTo && root.scrollTo(0, 0);
@@ -134,13 +133,14 @@
 
   /* ===== 헤더 ===== */
   function renderHeader() {
+    if (!S) return;
     var ag = C.aggregate(S.expenses, rateOf, {});
-    $('tripTitle').textContent = S.trip.name;
-    $('topTotal').textContent = homeMoney(ag.total);
     var t = 0, td = C.effectiveDate(today(), nowTime(), S.trip.cutoff_hour);
     S.expenses.forEach(function (e) { var r = rateOf(e); if (r != null && C.effectiveDate(e.date, e.time, S.trip.cutoff_hour) === td) t += e.amount * r; });
     var dn = C.dayNumber(td, tripStart());
-    $('topSub').textContent = (altMoney(ag.total) ? '≈ ' + altMoney(ag.total) + ' · ' : '') + (dn ? dayLabel(dn) + ' · ' : '') + '오늘 ' + homeMoney(t) + ' · ' + S.expenses.length + '건' + (ag.missing ? ' · 환율 미입력 ' + ag.missing + '건 제외' : '');
+    var sub = (altMoney(ag.total) ? '≈ ' + altMoney(ag.total) + ' · ' : '') + (dn ? dayLabel(dn) + ' · ' : '') + '오늘 ' + homeMoney(t) + ' · ' + S.expenses.length + '건' + (ag.missing ? ' · 환율 미입력 ' + ag.missing + '건 제외' : '');
+    if (Sh.setHeader) Sh.setHeader('ledger', S.trip.name, homeMoney(ag.total), sub);
+    else { $('tripTitle').textContent = S.trip.name; $('topTotal').textContent = homeMoney(ag.total); $('topSub').textContent = sub; }
   }
 
   /* ===== 요약 ===== */
@@ -425,7 +425,9 @@
   var RATE_TTL = 6 * 3600 * 1000;
   function rateSrc(r) {
     if (!r) return '';
-    return r.src === 'auto' ? '자동 · ' + (r.asof || r.updated) + ' 기준' + (+S.markup ? ' · +' + S.markup + '%' : '') : '직접 입력 · ' + (r.updated || '');
+    if (r.src !== 'auto') return '직접 입력 · ' + (r.updated || '');
+    var via = r.via === 'er-api' ? ' · ExchangeRate-API' : '';
+    return '자동 · ' + (r.asof || r.updated) + ' 기준' + via + (+S.markup ? ' · +' + S.markup + '%' : '');
   }
   function fetchJSON(url) {
     var ctl = root.AbortController ? new root.AbortController() : null;
@@ -518,7 +520,8 @@
         + (n ? '' : '<button type="button" class="btn danger sm" data-rm="' + esc(c) + '">삭제</button>') + '</div>';
     });
     h += '<label class="f" for="addCur">통화 추가</label><div class="row"><select id="addCur" class="grow">' + CURRENCIES.map(function (c) { return '<option value="' + c[0] + '">' + c[0] + ' · ' + esc(c[2]) + '</option>'; }).join('') + '</select><button type="button" class="btn sm" id="addCurBtn">추가</button></div>'
-      + '<label class="f" for="customCode">목록에 없는 통화 (영문 3글자)</label><div class="row"><input id="customCode" maxlength="3" placeholder="예: XYZ" style="text-transform:uppercase"><button type="button" class="btn sm" id="customBtn">추가</button></div></div>';
+      + '<label class="f" for="customCode">목록에 없는 통화 (영문 3글자)</label><div class="row"><input id="customCode" maxlength="3" placeholder="예: XYZ" style="text-transform:uppercase"><button type="button" class="btn sm" id="customBtn">추가</button></div>'
+      + '<p class="hint">환율 출처: Frankfurter (1차) · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">Rates By Exchange Rate API</a> (대체)</p></div>';
     h += '<div class="card"><h2>영수증 AI 인식 (선택)</h2>'
       + '<p class="hint">Google AI Studio(aistudio.google.com)에서 무료로 받은 Gemini API 키를 넣으면, 영수증에서 가게 이름·지점·주소·전화번호·결제 시각·합계를 읽습니다. 키가 없거나 인터넷이 없으면 기기 안 인식을 씁니다.</p>'
       + '<p class="hint warn">주의: 무료 등급에서는 보낸 사진과 결과를 Google이 서비스 개선에 쓰고 사람이 검토할 수 있습니다. 카드 번호 등 민감한 부분이 찍힌 영수증은 가리고 찍거나 이 기능을 끄세요. 키는 이 기기에만 저장되고 백업 파일에는 들어가지 않습니다.</p>'
@@ -784,6 +787,7 @@
     var p = C.parseShare(title, text, url);
     if (!p.name && !p.url) { toast('공유받은 내용에서 장소를 찾지 못했습니다'); return Promise.resolve(); }
     return loadDraft().then(function (dr) {
+      if (Sh.switchModule) Sh.switchModule('ledger');
       resetForm(); showTab('add');
       var fresh = dr && dr.at && Date.now() - dr.at < DRAFT_TTL;
       if (fresh) restoreDraft(dr);
@@ -797,7 +801,7 @@
 
   /* ===== 시작 ===== */
   function bindStatic() {
-    d.querySelectorAll('.nav button').forEach(function (b) { b.onclick = function () { showTab(b.dataset.tab); }; });
+    d.querySelectorAll('#nav-ledger button').forEach(function (b) { b.onclick = function () { showTab(b.dataset.tab); }; });
     d.querySelectorAll('.seg button').forEach(function (b) { b.onclick = function () { setMode(b.dataset.mode); }; });
     d.querySelectorAll('.ops [data-op]').forEach(function (b) {
       b.onclick = function () {
@@ -848,6 +852,27 @@
     });
   }
 
-  root.Ledger = { start: start, _state: function () { return S; } };
+  function prefillPlace(ref) {
+    if (!ref) return;
+    resetForm();
+    showTab('add');
+    setMode('manual');
+    form.place = {
+      src: 'guide', gid: ref.gid || '', ko: ref.ko || '',
+      local: ref.local || '', addr: ref.addr || '', phone: ref.phone || '', url: ref.url || ''
+    };
+    renderPlaceBox();
+    if (ref.type) guessCat(ref.type);
+    toast('장소 정보를 지출 입력에 채웠습니다');
+  }
+
+  if (Sh.registerModule) {
+    Sh.registerModule('ledger', {
+      onShow: function () { renderHeader(); renderSide(); },
+      renderHeader: renderHeader
+    });
+  }
+
+  root.Ledger = { start: start, _state: function () { return S; }, prefillPlace: prefillPlace, showTab: showTab };
   start();
 })(this);
